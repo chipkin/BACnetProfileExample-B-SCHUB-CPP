@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Updated to CAS BACnet Stack 6.x `83e04a2d` (6.1.2, 2026-12-02).
+
 ## [1.8.1] - 2026-11-02
 
 Built on CAS BACnet Stack 6.x (`1e7dffe2b`), Protocol_Revision 30, vendored
