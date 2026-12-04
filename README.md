@@ -326,7 +326,7 @@ This is an example of using the CAS BACnet Stack to build a BACnet/SC hub (B-SCH
 
 2026-10-08 05:28:16 [INFO] log file: "/home/me/BACnetExampleBSCHUB/logs/B-SCHUB.log" (a copy of this console output, emptied at each start-up)
 2026-10-08 05:28:16 [INFO] certificates: CARI tree in "./certs", hub port folder cert1/device-389022/port-2
-2026-10-08 05:28:16 [INFO] certificate request: created "/home/me/BACnetExampleBSCHUB/certs/hub-cari-request.zip" - send it to your Certificate Authority, then install its response with --import-cari
+2026-10-08 05:28:16 [WARNING] certificate request: not made: the hub's key (cert1/device-389022/port-2/key-hub.pem) is the demo key published with this example (certs/README.md): anyone can download it, so it must never get a certificate from a Certificate Authority. For a real certificate, start the hub with a new, empty certificate folder (for example --sc-cert-dir site-certs): it makes its own private key and request there.
 FYI: BACnet/SC hub function is CONFIGURED on Network Port 2 (BACnet SC), accept URI wss://0.0.0.0:4443/, at most 4 devices. Certificates: ./certs.
 FYI: Device 389022 ("Chipkin Example B-SCHUB") ready. Vendor ID 389. Press 'h' for help.
 ...
@@ -394,6 +394,8 @@ writes and links to this repository.
 `BSCHUB_TEST_RUN_LIMIT_SECONDS=<n>` shortens the run limit to `n` seconds (1
 to 86400; it can't raise it), so a test can watch the example stop. The
 start-up says when it is set. It is deliberately not a command-line option.
+`BSCHUB_TEST_CRASH=1` makes the example fail on purpose right after starting,
+so a test can check the reason for a crash reaches the console and the log file.
 
 ## BACnet/IP (optional)
 

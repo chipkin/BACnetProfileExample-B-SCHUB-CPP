@@ -9,10 +9,21 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Updated to CAS BACnet Stack 6.x `83e04a2d` (6.1.2, 2026-12-02).
+- `cari.cpp` no longer has the unused `Validate`, `ListCsrs`, `WriteToDir` and `ReadFromDir` (and `IsValidName`, `CsrEntry`); it keeps only the zip reader and writer the hub uses (#11).
+
+### Security
+
+- The start-up certificate request is no longer made for a key that must not get a real certificate: the demo key published in `certs/` (recognised by its public key, also when copied elsewhere) or a `tools/make_test_certs.py` test set (one holding `ca/ca-key.pem`). The hub logs a warning instead, saying how to get a real request (`--sc-cert-dir` with a new, empty folder). Before, it made `certs/hub-cari-request.zip` from the public demo key and said to send it to a Certificate Authority (#7).
+- The hub's new private key, its CSR, the request zip and the files `--import-cari` installs are written atomically (a flushed temp file, then a rename), and the key is created owner read/write only (0600) from the start on Linux, through the same helper as the certificate writes over BACnet (`CertStore::WriteTempFile`). Before, the key was written with the default permissions and then chmod-ed, and a failure of that went unreported. `--import-cari` writes all three files before replacing any. `tools/make_test_certs.py` writes its files the same way (#8).
+- The release workflow's checkout no longer leaves the stack token in `.git/config` (`persist-credentials: false`) while the job builds and runs the pull request's code (#12).
 
 ### Fixed
 
 - The BACnet/SC tests now need `bacpypes3` 0.1.1 or later. That release renamed ReadPropertyMultiple's `listOfReadAccessSpecs` field to `listOfReadAccessSpecifications`, which broke `rpm_test.py` and `segmentation_test.py` in CI; both now use the new name.
+- A certificate folder the hub can't open no longer ends the hub at start-up: the certificate request's file checks don't throw any more, and a failure is logged as "certificate request: not made: ..." (#9).
+- The log file is no longer emptied by `--import-cari`, `--version` or a mistyped option (the log now starts after them), nor, on Linux, by a second copy of the example started in the same folder: it takes an advisory lock (`flock`) before emptying the file and otherwise logs to its console only, as on Windows (#10).
+- When the hub ends abnormally (an uncaught exception, `abort()`, a crash, Ctrl+C or `kill`), the last output - the reason - now reaches both the console and the log file instead of being lost in the log pipe. An uncaught exception is also named ("Fatal error: uncaught exception: ..."). New test-only environment variable `BSCHUB_TEST_CRASH` and a `startup_test.py` check (#13).
+- The demo certificate set now has its `hub/` marker folder in git (`certs/cert1/device-389022/port-2/hub/.gitkeep`; git drops empty folders), so the demo set is found with any `--deviceID` (#14).
 
 ## [1.8.1] - 2026-11-02
 

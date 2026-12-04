@@ -117,8 +117,8 @@ bundled submodule.
 ```
 
 It runs from the repository folder with the demo certificates in `./certs`,
-and writes `logs/B-SCHUB.log` there (and `certs/hub-cari-request.zip` - both
-git-ignored).
+and writes `logs/B-SCHUB.log` there (git-ignored). It makes no certificate
+request for the demo set (its key is public; see `EnsureHubRequest`).
 Device instance 389022 (fixed - the series' table entry for B-SCHUB).
 Interactive keys while running: `h` help, `q` quit, up/down nudge Analog
 Input 1, `m` BACnet/SC counters.

@@ -15,7 +15,10 @@ hub installs the CA's CARI response. This test plays the CA with the
      127.0.0.1 and this computer's IPv4 address. Later start-ups never
      overwrite the zip (they log that it already exists) and never replace the
      key: with the zip deleted it is made again from the same CSR, and a key
-     without a CSR is left alone (no new key, no zip).
+     without a CSR is left alone (no new key, no zip). No request is ever made
+     for a key that must not get a real certificate - the demo key published
+     in certs/ (also when cert1/ is copied alone) or a test set with
+     ca/ca-key.pem - and a warning says how to get a real one.
   2. --import-cari refuses: a response for another key, one with no issuer,
      one whose issuer didn't sign it, an expired certificate, a zip with a
      "../" path, and the request zip itself. Nothing is written.
@@ -32,6 +35,7 @@ import argparse
 import datetime
 import io
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -47,6 +51,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 RESULTS = []
 HUB_INSTANCE = 389022
+DEMO_CERTS = Path(__file__).resolve().parents[2] / "certs"  # the published demo set
 
 
 def record(name, ok, detail=""):
@@ -207,6 +212,42 @@ def main():
                rc == 0 and (lone_port / "key-hub.pem").read_bytes() == key_before and
                not (lone_port / "csr-hub.pem").exists() and not (lone / "hub-cari-request.zip").exists() and
                "not made" in request_line(out), request_line(out))
+
+        # A key that must never get a real certificate: no request, and a
+        # warning saying how to get a real one. The demo key (published in
+        # certs/) - found by its public key even when copied without ca/ -
+        # and any tools/make_test_certs.py test set (it holds ca/ca-key.pem).
+        demo_port = DEMO_CERTS / port
+        demo_cases = {
+            "the demo key (cert1/ copied alone)": ["cert1"],
+            "the demo set (copied whole)": ["cert1", "ca"],
+        }
+        for name, folders in demo_cases.items():
+            copy = tmp / ("demo-" + "-".join(folders))
+            for folder in folders:
+                shutil.copytree(DEMO_CERTS / folder, copy / folder)
+            rc, out = start_once(exe, copy)
+            line = request_line(out)
+            record(f"{name}: no request is made", rc == 0 and not (copy / "hub-cari-request.zip").exists(), line)
+            record(f"{name}: a warning says the key is for testing and how to get a real request",
+                   "[WARNING]" in line and "not made" in line and ("demo key" in line or "test" in line) and
+                   "--sc-cert-dir" in line and "send it to your Certificate Authority" not in line, line)
+            record(f"{name}: the key and CSR are unchanged",
+                   (copy / port / "key-hub.pem").read_bytes() == (demo_port / "key-hub.pem").read_bytes() and
+                   (copy / port / "csr-hub.pem").read_bytes() == (demo_port / "csr-hub.pem").read_bytes())
+        test_set = tmp / "test-set"
+        test_set_port = test_set / port
+        test_set_port.mkdir(parents=True)
+        (test_set_port / "hub").mkdir()
+        (test_set_port / "key-hub.pem").write_bytes(key_before)
+        (test_set_port / "csr-hub.pem").write_bytes(csr_bytes)
+        (test_set / "ca").mkdir()
+        (test_set / "ca" / "ca-key.pem").write_bytes(b"a test CA's key\n")
+        rc, out = start_once(exe, test_set)
+        line = request_line(out)
+        record("a test set (with ca/ca-key.pem): no request, and a warning naming it a test set",
+               rc == 0 and not (test_set / "hub-cari-request.zip").exists() and "[WARNING]" in line and
+               "test certificate set" in line, line)
 
         # 2. --import-cari refusals
         ca = make_ca("Test Site CA")

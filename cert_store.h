@@ -119,6 +119,23 @@ bool GenerateKeyAndCsr(std::string* reason);
 // if there is no issuer certificate at all.
 bool WriteTrustedIssuerBundle(const std::string& bundlePath, std::string* reason);
 
+// --- writing a certificate or key file safely ---------------------------------
+// Every certificate, CSR and key file the example writes goes through these
+// two (here, and in cert_tool.cpp), so a file on disk is always either the old
+// one or the whole new one:
+//
+//   WriteTempFile()    writes `bytes` to "<path>.tmp" and flushes it to disk.
+//                      A private file (a key) is created owner read/write only
+//                      (0600) from the start on POSIX, so the key is never
+//                      readable by others, even for a moment or if the rename
+//                      fails. On Windows the file inherits the folder's ACL.
+//   ReplaceWithTemp()  renames "<path>.tmp" over `path` in one step.
+//
+// Both return false with a reason (naming the file, and why it could not be
+// made, e.g. "Permission denied"). The folder must already exist.
+bool WriteTempFile(const std::string& path, const std::string& bytes, bool privateFile, std::string* reason);
+bool ReplaceWithTemp(const std::string& path, std::string* reason);
+
 }  // namespace CertStore
 
 #endif  // BSCHUB_EXAMPLE_CERT_STORE_H

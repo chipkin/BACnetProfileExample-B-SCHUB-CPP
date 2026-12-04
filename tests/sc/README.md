@@ -114,10 +114,15 @@ Starts the executable itself, in a temporary folder:
   but not `--generate-csr`, and doesn't advertise the product;
 - a run writes `logs/B-SCHUB.log` (the folder is made), byte for byte what
   the console showed - including libwebsockets' lines - and prints its full
-  path at start-up; a restart empties it first;
+  path at start-up; a restart empties it first; `--import-cari`, `--version`
+  and a bad option don't, and nor does a second copy started in the same
+  folder (it logs to its console only);
 - without `--port` nothing in the start-up mentions BACnet/IP or a UDP port;
   with `--port <n>` the start-up (and the log file) says the hub listens on
-  UDP port `n`. UDP port 47808 is never touched.
+  UDP port `n`. UDP port 47808 is never touched;
+- with the **test-only** environment variable `BSCHUB_TEST_CRASH` set, the hub
+  throws an exception nothing catches right after starting; the reason
+  ("uncaught exception: ...") still reaches both the console and the log file.
 
 ```
 python tests/sc/startup_test.py --exe build/BACnetExampleBSCHUB
@@ -245,6 +250,9 @@ running. It plays the CA with the `cryptography` package.
   device name. A second start-up logs that the zip already exists and leaves
   it (and the key) untouched; with the zip deleted, a start-up makes it again
   from the same CSR; a key with no CSR is never replaced (no zip, a warning).
+  No request is made for the demo key published in `certs/` (copied whole,
+  or `cert1/` alone) or for a test set holding `ca/ca-key.pem`: a warning
+  says how to get a real one instead.
 - **`--import-cari` refuses**, writing nothing: a response for another key,
   one with no issuer, one whose issuer didn't sign it, an expired
   certificate, a zip with a `../` path, and the request zip itself.

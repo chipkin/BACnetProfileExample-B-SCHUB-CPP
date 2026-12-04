@@ -14,6 +14,7 @@
 #include <openssl/x509_vfy.h>
 #include <openssl/x509v3.h>  // X509_check_ca, X509_PURPOSE_*
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -22,6 +23,7 @@
 #include <fstream>
 #include <iterator>
 #include <set>
+#include <system_error>
 
 #if defined(_WIN32)
 #include <io.h>       // _commit - flush a file to disk
@@ -251,10 +253,10 @@ EVP_PKEY* LoadKey(const std::string& path) {
     return key;
 }
 
-// Writes `bytes` to "<path>.tmp" and flushes it to disk. A private file (a
-// key) is created owner read/write only from the start on POSIX, so the key
-// is never readable by others, even for a moment or if the rename fails. On
-// Windows the file inherits the folder's ACL.
+}  // namespace
+
+// --- writing a file safely (also used by cert_tool.cpp) - see cert_store.h ----
+
 bool WriteTempFile(const std::string& path, const std::string& bytes, bool privateFile, std::string* reason) {
     const std::string tmp = path + ".tmp";
     std::remove(tmp.c_str());  // a leftover from an interrupted write
@@ -264,9 +266,11 @@ bool WriteTempFile(const std::string& path, const std::string& bytes, bool priva
     if (fopen_s(&f, tmp.c_str(), "wb") != 0) {
         f = NULL;
     }
+    const int openError = f == NULL ? errno : 0;
 #else
     const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL, privateFile ? 0600 : 0644);
     FILE* f = fd >= 0 ? fdopen(fd, "wb") : NULL;
+    const int openError = f == NULL ? errno : 0;
     if (f == NULL && fd >= 0) {
         close(fd);
     }
@@ -282,7 +286,9 @@ bool WriteTempFile(const std::string& path, const std::string& bytes, bool priva
     }
     if (!ok) {
         std::remove(tmp.c_str());
-        *reason = "could not write \"" + tmp + "\"";
+        // Say why when the file could not be made at all (e.g. "Permission denied").
+        *reason = "could not write \"" + tmp + "\"" +
+                  (openError != 0 ? " (" + std::generic_category().message(openError) + ")" : std::string());
     }
     return ok;
 }
@@ -300,6 +306,8 @@ bool ReplaceWithTemp(const std::string& path, std::string* reason) {
     }
     return ok;
 }
+
+namespace {
 
 bool AtomicWriteFileToDisk(const std::string& path, const std::string& bytes, std::string* reason,
                            bool privateFile = false) {

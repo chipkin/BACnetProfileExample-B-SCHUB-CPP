@@ -80,7 +80,10 @@ without touching any of them, or `common/`.
 (`cert_tool.cpp`) makes `<sc-cert-dir>/hub-cari-request.zip` if it doesn't
 exist and never overwrites it. It never replaces a private key: with a key it
 uses the CSR already on disk, and only a hub with no key at all (no
-`key-hub.pem`, no pending key) gets a new key and CSR.
+`key-hub.pem`, no pending key) gets a new key and CSR. It never makes a
+request for a key that must not get a real certificate - the demo key
+published in `certs/`, or a `tools/make_test_certs.py` test set (one with
+`ca/ca-key.pem`) - and logs a warning saying how to get a real one instead.
 
 **Read multiple properties in one request** - this example enables
 ReadPropertyMultiple (DS-RPM-B) alongside ReadProperty. No extra callback is

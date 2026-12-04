@@ -126,6 +126,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <chrono>
+#include <stdexcept>
 #include <string>
 #include <sys/stat.h> // stat()/_stat() - the CRL file's fingerprint
 #include <time.h>     // gmtime() - File objects' Modification_Date
@@ -251,6 +252,12 @@ static uint16_t g_scMaxHubConnections = SC_MAX_HUB_CONNECTIONS_LIMIT;
 static const uint64_t DEMO_RUN_LIMIT_SECONDS = 24ULL * 60 * 60;
 static const char* const TEST_RUN_LIMIT_VARIABLE = "BSCHUB_TEST_RUN_LIMIT_SECONDS";
 static uint64_t g_runLimitSeconds = DEMO_RUN_LIMIT_SECONDS;
+
+// FOR AUTOMATED TESTS ONLY: with the environment variable BSCHUB_TEST_CRASH
+// set (to anything), the example throws an exception nothing catches right
+// after its start-up lines, so a test can check that the reason for a crash
+// still reaches the console and the log file (see log_file.h).
+static const char* const TEST_CRASH_VARIABLE = "BSCHUB_TEST_CRASH";
 
 // What this example says about itself, and where to get a production hub (the
 // Chipkin BACnet SC Hub product). The product is named ONLY in these three
@@ -1920,15 +1927,6 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    // --- The log file -----------------------------------------------------------
-    // From here on, everything written to the console - this example's lines,
-    // the CAS BACnet Stack's and libwebsockets' - is copied to
-    // logs/B-SCHUB.log in the folder the example runs in, emptied at each
-    // start-up, so it can be sent to support. See log_file.h. If the file
-    // can't be made, the example still runs and logs to the console only.
-    std::string logFilePath;
-    const bool logging = LogFile::Start(LogFile::LOG_FOLDER, LogFile::LOG_FILE_NAME, &logFilePath);
-
     if (!ParsePortOption(argc, argv, "--sc-port", &g_scPort)) {
         return 1;
     }
@@ -2035,6 +2033,18 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- The log file -----------------------------------------------------------
+    // From here on, everything written to the console - this example's lines,
+    // the CAS BACnet Stack's and libwebsockets' - is copied to
+    // logs/B-SCHUB.log in the folder the example runs in, emptied at each
+    // start-up, so it can be sent to support. See log_file.h. Started only
+    // now, after --help, --import-cari and every option check, so none of
+    // those empties the log of a hub already running in this folder. If the
+    // file can't be made (or another hub here is using it), the example still
+    // runs and logs to the console only.
+    std::string logFilePath;
+    const bool logging = LogFile::Start(LogFile::LOG_FOLDER, LogFile::LOG_FILE_NAME, &logFilePath);
+
     CASExampleHelper::PrintVersion(APP_NAME, APP_VERSION);
     // What this example is, and where to get a production hub - before "ready".
     printf("\n"
@@ -2054,6 +2064,11 @@ int main(int argc, char** argv) {
                               TEST_RUN_LIMIT_VARIABLE, FormatRunLimit(g_runLimitSeconds).c_str());
     }
     WarnIfWindows10();
+    if (!EnvironmentVariable(TEST_CRASH_VARIABLE).empty()) {
+        CASExampleHelper::Log(CASExampleHelper::LogLevel::Error, "%s is set (for testing only): failing on purpose now.",
+                              TEST_CRASH_VARIABLE);
+        throw std::runtime_error(std::string(TEST_CRASH_VARIABLE) + " is set");
+    }
     g_startTime = std::chrono::steady_clock::now();
 
     // Route libwebsockets' own internal logging through this app's log
@@ -2129,8 +2144,9 @@ int main(int argc, char** argv) {
         std::string requestMessage;
         const CertTool::RequestResult request =
             CertTool::EnsureHubRequest(g_scCertDir, g_deviceInstance, g_deviceName, LanHubUri(), &requestMessage);
-        CASExampleHelper::Log(request == CertTool::RequestResult::Failed ? CASExampleHelper::LogLevel::Warning
-                                                                         : CASExampleHelper::LogLevel::Info,
+        const bool requestOk =
+            request == CertTool::RequestResult::Created || request == CertTool::RequestResult::AlreadyExists;
+        CASExampleHelper::Log(requestOk ? CASExampleHelper::LogLevel::Info : CASExampleHelper::LogLevel::Warning,
                               "certificate request: %s", requestMessage.c_str());
 
         // TLS trusts every issuer in both slots. With no certificates yet, fall

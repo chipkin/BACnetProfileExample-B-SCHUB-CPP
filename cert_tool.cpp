@@ -4,6 +4,7 @@
 // cert_tool.cpp - see cert_tool.h for what this does and why.
 
 #include "cert_tool.h"
+#include "cert_store.h"  // WriteTempFile / ReplaceWithTemp
 
 #include <openssl/bio.h>
 #include <openssl/err.h>
@@ -17,12 +18,14 @@
 #include <time.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <set>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #if defined(_WIN32)
@@ -201,24 +204,93 @@ std::string ReadFile(const fs::path& path) {
     return s.str();
 }
 
-bool WriteFile(const fs::path& path, const std::string& bytes, bool isPrivate = false) {
+// Whether `path` exists, without throwing: false (with *error) when that
+// can't be told, e.g. a folder the hub may not open.
+bool Exists(const fs::path& path, bool* exists, std::string* error) {
     std::error_code ec;
-    if (path.has_parent_path()) {
-        fs::create_directories(path.parent_path(), ec);
-    }
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
-    if (!f) {
-        fprintf(stderr, "Error: could not create \"%s\".\n", path.string().c_str());
+    *exists = fs::exists(path, ec);
+    if (ec) {
+        *error = "could not check \"" + path.string() + "\" (" + ec.message() + ")";
         return false;
     }
-    f.write(bytes.data(), (std::streamsize)bytes.size());
-    f.close();
-    if (isPrivate) {
-        // Private keys: owner read/write only (a no-op on Windows beyond the
-        // read-only bit; the directory's ACL is what protects it there).
-        fs::permissions(path, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ec);
-    }
     return true;
+}
+
+// One file for WriteFiles().
+struct NewFile {
+    std::string path;
+    std::string bytes;
+    bool isPrivate;  // a private key: owner read/write only from the start
+};
+
+// Writes files so that each is always either the old file or the whole new
+// one: every file is written to "<path>.tmp" and flushed first (a private key
+// created owner read/write only from the start - see CertStore::WriteTempFile),
+// and only when all of them are written are they renamed into place, in order.
+// False with *error naming what failed.
+bool WriteFiles(const std::vector<NewFile>& files, std::string* error) {
+    bool ok = true;
+    for (const NewFile& file : files) {
+        std::error_code ec;
+        const fs::path parent = fs::path(file.path).parent_path();
+        if (!parent.empty()) {
+            fs::create_directories(parent, ec);
+        }
+        if (!CertStore::WriteTempFile(file.path, file.bytes, file.isPrivate, error)) {
+            ok = false;
+            break;
+        }
+    }
+    for (size_t i = 0; ok && i < files.size(); ++i) {
+        ok = CertStore::ReplaceWithTemp(files[i].path, error);
+    }
+    for (const NewFile& file : files) {
+        std::remove((file.path + ".tmp").c_str());  // any left after a failure
+    }
+    return ok;
+}
+
+// SHA-256 of a public key (its DER SubjectPublicKeyInfo), in hex.
+std::string PublicKeySha256(EVP_PKEY* key) {
+    unsigned char* der = NULL;
+    const int len = i2d_PUBKEY(key, &der);
+    unsigned char md[EVP_MAX_MD_SIZE];
+    unsigned int mdLen = 0;
+    const bool ok = len > 0 && EVP_Digest(der, (size_t)len, md, &mdLen, EVP_sha256(), NULL) == 1;
+    OPENSSL_free(der);
+    std::string hex;
+    char byte[3];
+    for (unsigned int i = 0; ok && i < mdLen; ++i) {
+        snprintf(byte, sizeof(byte), "%02x", md[i]);
+        hex += byte;
+    }
+    return hex;
+}
+
+// The hub key of the demo certificate set in this repository's certs/ folder:
+// SHA-256 of its public key. That private key is published with the example
+// (certs/README.md), so a Certificate Authority must never certify it. Update
+// this if certs/ is ever remade.
+const char* const DEMO_HUB_PUBLIC_KEY_SHA256 = "f62b77b03e74552d972349a5d5c7dc18b4dd94bdd44765d00bb20cdbf9bca36b";
+
+// Why the hub's key in this folder must never be sent to a Certificate
+// Authority, or "" if it may be: it is the published demo key, or the folder
+// is a test set made by tools/make_test_certs.py (it holds its test CA's
+// private key, ca/ca-key.pem).
+std::string TestKeyReason(const std::string& certDir, const CertLayout::HubCertPaths& paths) {
+    ReqPtr csr = ReqFromBytes(ReadFile(paths.certificateSigningRequest));
+    EVP_PKEY* key = csr ? X509_REQ_get0_pubkey(csr.get()) : NULL;
+    if (key != NULL && PublicKeySha256(key) == DEMO_HUB_PUBLIC_KEY_SHA256) {
+        return "the hub's key (" + CertLayout::RelativeTo(certDir, paths.privateKey) +
+               ") is the demo key published with this example (certs/README.md): anyone can download it, so it "
+               "must never get a certificate from a Certificate Authority.";
+    }
+    std::error_code ec;
+    if (fs::exists(fs::path(certDir) / "ca" / "ca-key.pem", ec)) {
+        return "\"" + certDir + "\" is a test certificate set (it holds a test CA's private key, ca/ca-key.pem), "
+               "so its hub key is for testing only.";
+    }
+    return std::string();
 }
 
 // --- certificate facts ---------------------------------------------------------
@@ -284,7 +356,11 @@ issuer certificate(s) in cert1/issuer/. Then install it on the hub with
 // =============================================================================
 
 bool HubRequestZip(const CertLayout::HubCertPaths& paths, std::string* zipBytes, std::string* error) {
-    if (!fs::exists(paths.certificateSigningRequest)) {
+    bool haveCsr = false;
+    if (!Exists(paths.certificateSigningRequest, &haveCsr, error)) {
+        return false;
+    }
+    if (!haveCsr) {
         *error = "the hub has no certificate signing request yet - start the hub once to make one";
         return false;
     }
@@ -310,7 +386,11 @@ bool ReadCariResponse(const CertLayout::HubCertPaths& paths, const std::string& 
     if (!Cari::ReadZip(zipBytes, &tree, error)) {
         return false;
     }
-    if (!fs::exists(paths.certificateSigningRequest)) {
+    bool haveCsr = false;
+    if (!Exists(paths.certificateSigningRequest, &haveCsr, error)) {
+        return false;
+    }
+    if (!haveCsr) {
         *error = "the hub has no certificate signing request to match the response against - start the "
                  "hub once first (it makes its key and request)";
         return false;
@@ -410,11 +490,45 @@ bool ReadCariResponse(const CertLayout::HubCertPaths& paths, const std::string& 
 RequestResult EnsureHubRequest(const std::string& certDir, uint32_t hubDeviceInstance, const std::string& subjectCn,
                                const std::string& hubUri, std::string* message) {
     const CertLayout::HubCertPaths paths = CertLayout::ResolveHubCertPaths(certDir, hubDeviceInstance);
-    const fs::path zipPath = fs::absolute(fs::path(certDir) / HUB_REQUEST_ZIP);
+    std::error_code ec;
+    fs::path zipPath = fs::path(certDir) / HUB_REQUEST_ZIP;
+    const fs::path absoluteZipPath = fs::absolute(zipPath, ec);
+    if (!ec) {
+        zipPath = absoluteZipPath;
+    }
+
+    // What is there. Every check is one that can't throw: a folder the hub
+    // may not open is a "not made" message, not a crash.
+    bool zipExists = false;
+    bool haveKey = false;
+    bool havePendingKey = false;
+    bool haveCsr = false;
+    std::string error;
+    if (!Exists(zipPath, &zipExists, &error) || !Exists(paths.privateKey, &haveKey, &error) ||
+        (!paths.pendingPrivateKey.empty() && !Exists(paths.pendingPrivateKey, &havePendingKey, &error)) ||
+        !Exists(paths.certificateSigningRequest, &haveCsr, &error)) {
+        *message = "not made: " + error;
+        return RequestResult::Failed;
+    }
+
+    // A key known to be public (the demo set), or a test set's key: never
+    // ask a CA to certify it. Say how to get a real request instead.
+    if (haveCsr) {
+        const std::string reason = TestKeyReason(certDir, paths);
+        if (!reason.empty()) {
+            *message = "not made: " + reason +
+                       " For a real certificate, start the hub with a new, empty certificate folder (for example "
+                       "--sc-cert-dir site-certs): it makes its own private key and request there.";
+            if (zipExists) {
+                *message += " Do not send the \"" + zipPath.string() + "\" already here to a CA.";
+            }
+            return RequestResult::TestKey;
+        }
+    }
 
     // Already there: never overwrite it - it may be the very file that was
     // sent to the CA. Delete it to have it made again.
-    if (fs::exists(zipPath)) {
+    if (zipExists) {
         *message = "\"" + zipPath.string() + "\" already exists (delete it to make a new one)";
         return RequestResult::AlreadyExists;
     }
@@ -423,10 +537,8 @@ RequestResult EnsureHubRequest(const std::string& certDir, uint32_t hubDeviceIns
     // has none at all - no key-hub.pem and no pending key from
     // GENERATE_CSR_FILE - so a key the running certificates use is never
     // touched. With a key, the request is made from the CSR already on disk.
-    const bool haveKey = fs::exists(paths.privateKey);
-    const bool havePendingKey = !paths.pendingPrivateKey.empty() && fs::exists(paths.pendingPrivateKey);
     std::string newKeyNote;
-    if (!fs::exists(paths.certificateSigningRequest)) {
+    if (!haveCsr) {
         if (haveKey || havePendingKey) {
             *message = "not made: \"" + (haveKey ? paths.privateKey : paths.pendingPrivateKey) +
                        "\" has no certificate signing request (csr-hub.pem) next to it, and the key is never "
@@ -443,11 +555,13 @@ RequestResult EnsureHubRequest(const std::string& certDir, uint32_t hubDeviceIns
             *message = "not made: could not make the certificate signing request";
             return RequestResult::Failed;
         }
-        std::error_code ec;
         fs::create_directories(fs::path(paths.certDir) / paths.portFolder / "hub", ec);
-        if (!WriteFile(paths.privateKey, KeyPem(key.get()), true) ||
-            !WriteFile(paths.certificateSigningRequest, ReqPem(csr.get()))) {
-            *message = "not made: could not write the new key and request in \"" + certDir + "\"";
+        // The key first: if the CSR is then lost, the key is kept and the
+        // next start-up says so, rather than making another key.
+        if (!WriteFiles({{paths.privateKey, KeyPem(key.get()), true},
+                         {paths.certificateSigningRequest, ReqPem(csr.get()), false}},
+                        &error)) {
+            *message = "not made: could not write the new key and request: " + error;
             return RequestResult::Failed;
         }
         newKeyNote = " with a new private key (" + CertLayout::RelativeTo(certDir, paths.privateKey) +
@@ -455,13 +569,12 @@ RequestResult EnsureHubRequest(const std::string& certDir, uint32_t hubDeviceIns
     }
 
     std::string zip;
-    std::string error;
     if (!HubRequestZip(paths, &zip, &error)) {
         *message = "not made: " + error;
         return RequestResult::Failed;
     }
-    if (!WriteFile(zipPath, zip)) {
-        *message = "not made: could not write \"" + zipPath.string() + "\"";
+    if (!WriteFiles({{zipPath.string(), zip, false}}, &error)) {
+        *message = "not made: " + error;
         return RequestResult::Failed;
     }
     *message = "created \"" + zipPath.string() + "\"" + newKeyNote +
@@ -483,13 +596,13 @@ bool ImportCariResponse(const std::string& certDir, uint32_t hubDeviceInstance, 
         fprintf(stderr, "Error: %s: %s\n", zipPath.c_str(), error.c_str());
         return false;
     }
-    if (!WriteFile(paths.operationalCertificate, files.operationalCertificate) ||
-        !WriteFile(paths.issuerCertificate1, files.issuers[0])) {
-        return false;
-    }
-    // One issuer fills both issuer slots, so a stale second issuer is not left
-    // trusted.
-    if (!WriteFile(paths.issuerCertificate2, files.issuers.size() > 1 ? files.issuers[1] : files.issuers[0])) {
+    // All three are written before any is replaced. One issuer fills both
+    // issuer slots, so a stale second issuer is not left trusted.
+    if (!WriteFiles({{paths.operationalCertificate, files.operationalCertificate, false},
+                     {paths.issuerCertificate1, files.issuers[0], false},
+                     {paths.issuerCertificate2, files.issuers.size() > 1 ? files.issuers[1] : files.issuers[0], false}},
+                    &error)) {
+        fprintf(stderr, "Error: %s\n", error.c_str());
         return false;
     }
     printf("Installed the hub's certificate from %s (%s):\n", zipPath.c_str(), files.source.c_str());

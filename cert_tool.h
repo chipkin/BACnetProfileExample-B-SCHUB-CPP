@@ -16,7 +16,10 @@
 //                           An existing one is never overwritten. A hub with no
 //                           key at all also gets a new private key and CSR
 //                           (cert1/device-<n>/port-2/{key,csr}-hub.pem); an
-//                           existing key is never replaced.
+//                           existing key is never replaced. Never for a key that
+//                           must not get a real certificate: the demo key
+//                           published in certs/, or a test set made by
+//                           tools/make_test_certs.py (it holds ca/ca-key.pem).
 //   --import-cari <zip>     Install the CA's CARI response: the hub's
 //                           certificate (opr-hub.pem) and the issuer
 //                           certificate(s), after checking the certificate is
@@ -27,7 +30,9 @@
 // computer's host name and the host of the hub URI devices dial (main.cpp
 // passes this machine's IPv4 address and --sc-port).
 //
-// Keys are ECDSA P-256 and CSRs are signed with SHA-256.
+// Keys are ECDSA P-256 and CSRs are signed with SHA-256. Every file is
+// written atomically, a key owner read/write only from the start (see
+// CertStore::WriteTempFile in cert_store.h).
 // =============================================================================
 
 #include <stdint.h>
@@ -45,7 +50,9 @@ static const char* const HUB_REQUEST_ZIP = "hub-cari-request.zip";
 
 // --- the certificate request, at start-up ------------------------------------------
 
-enum class RequestResult { Created, AlreadyExists, Failed };
+// TestKey: not made, because the key is the published demo key or a test
+// set's (see above).
+enum class RequestResult { Created, AlreadyExists, TestKey, Failed };
 
 // Makes <cert-dir>/hub-cari-request.zip if it doesn't exist; never overwrites
 // it. From the CSR on disk when the hub has a key; with no key at all (no
