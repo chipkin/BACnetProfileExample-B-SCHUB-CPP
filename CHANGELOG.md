@@ -10,6 +10,10 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Updated to CAS BACnet Stack 6.x `83e04a2d` (6.1.2, 2026-12-02).
 
+### Fixed
+
+- The BACnet/SC tests pin `bacpypes3` below 0.1. Version 0.1.1 renamed ReadPropertyMultiple's `listOfReadAccessSpecs` field, which broke `rpm_test.py` and `segmentation_test.py` in CI.
+
 ## [1.8.1] - 2026-11-02
 
 Built on CAS BACnet Stack 6.x (`1e7dffe2b`), Protocol_Revision 30, vendored
