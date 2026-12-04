@@ -12,7 +12,7 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- The BACnet/SC tests pin `bacpypes3` below 0.1. Version 0.1.1 renamed ReadPropertyMultiple's `listOfReadAccessSpecs` field, which broke `rpm_test.py` and `segmentation_test.py` in CI.
+- The BACnet/SC tests now need `bacpypes3` 0.1.1 or later. That release renamed ReadPropertyMultiple's `listOfReadAccessSpecs` field to `listOfReadAccessSpecifications`, which broke `rpm_test.py` and `segmentation_test.py` in CI; both now use the new name.
 
 ## [1.8.1] - 2026-11-02
 
