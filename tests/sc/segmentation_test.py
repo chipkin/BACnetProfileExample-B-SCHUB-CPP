@@ -96,7 +96,7 @@ async def main():
         app.device_object.maxApduLengthAccepted = 128
         SEGMENTS_RECEIVED = 0
         request = ReadPropertyMultipleRequest(
-            listOfReadAccessSpecs=[ReadAccessSpecification(
+            listOfReadAccessSpecifications=[ReadAccessSpecification(
                 objectIdentifier=device_id,
                 listOfPropertyReferences=[PropertyReference(propertyIdentifier="all")])],
             destination=device)
@@ -116,7 +116,7 @@ async def main():
         refs = [PropertyReference(propertyIdentifier=p)
                 for p in ("object-name", "object-type", "object-identifier", "description")] * 250
         request = ReadPropertyMultipleRequest(
-            listOfReadAccessSpecs=[ReadAccessSpecification(objectIdentifier=device_id,
+            listOfReadAccessSpecifications=[ReadAccessSpecification(objectIdentifier=device_id,
                                                            listOfPropertyReferences=refs)],
             destination=device)
         try:
