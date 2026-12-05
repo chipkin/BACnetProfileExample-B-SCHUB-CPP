@@ -12,6 +12,38 @@ entry here, and must then be re-copied into **every** example in the series.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the folder adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.7.0] - unreleased
+
+### Added
+
+- **`PasswordMatches`** - the DeviceCommunicationControl / ReinitializeDevice
+  password check, which every example had its own copy of: length first, then
+  every byte, with "" meaning no password is required.
+- **`SetExampleOptionsHelp`** - registers a function that prints the example's
+  own command-line options, so `--help` lists every option the example reads.
+- **`SimpleUDP6`** - a BACnet/IPv6 (Annex U) UDP socket: binds `[::]:port`,
+  joins the multicast group FF02::BAC0 on every IPv6 interface that is up (or
+  one), `Send` / `SendMulticast` / `Receive` with 16-octet addresses, and
+  remembers which interface each link-local peer was heard on. First used by
+  B-BC-CPP.
+- **`SimpleSerial`** - a serial port for MS/TP: 8N1 at a given baud rate, a
+  `Read` that never blocks, and a `Write` that returns when the driver has sent
+  the frame (Windows `CreateFile` + `COMMTIMEOUTS` + `FlushFileBuffers`; POSIX
+  termios raw mode + `tcdrain`; 76800 baud where the platform defines
+  `B76800`). On POSIX a full driver buffer is waited on with `poll` (up to a
+  second) instead of spinning, and a real read error such as EIO (an adapter
+  unplugged) is printed once. First used by B-BC-CPP.
+
+An example compiles only the files it lists in its CMakeLists.txt, so the two
+new socket files cost nothing in an example that does not use them.
+
+### Changed
+
+- The `--help` text for `--dcc-password` now names both services it protects
+  (DeviceCommunicationControl and ReinitializeDevice) and says the password
+  crosses the wire in plaintext. Every example that executes either service
+  now reads `--dcc-password`.
+
 ## [3.6.1] - unreleased
 
 ### Fixed
