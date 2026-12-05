@@ -86,7 +86,7 @@ published in `certs/`, or a `tools/make_test_certs.py` test set (one with
 `ca/ca-key.pem`) - and logs a warning saying how to get a real one instead.
 
 **Read multiple properties in one request** - this example enables
-ReadPropertyMultiple (DS-RPM-B) alongside ReadProperty. No extra callback is
+ReadPropertyMultiple (DS-RPM-B, beyond the B-SCHUB profile) alongside ReadProperty. No extra callback is
 needed on the application side: the stack resolves each requested property
 through the same path ReadProperty uses.
 
@@ -95,7 +95,7 @@ through the same path ReadProperty uses.
 The transport is real, compiled, and verified against real peers;
 `sc_transport/README.md` is the wire-level contract.
 
-`main.cpp` section **2c**'s transport callbacks (`CallbackSCStartListening`,
+`main.cpp` section **4**'s transport callbacks (`CallbackSCStartListening`,
 `CallbackSCStopListening`, `CallbackDisconnectWebsocket`) are thin forwards
 into `sc_transport/ScTransport` - a libwebsockets + OpenSSL wrapper (fetched
 via vcpkg, never vendored) that implements the hub function's **listener**:
@@ -139,7 +139,8 @@ installs a CA's CARI response (`--import-cari`). The demo set in `certs/` came f
 `tools/make_test_certs.py`, a throwaway test CA whose keys are public. A real
 deployment needs, at minimum:
 
-1. **A real CA** - the Chipkin BACnet SC Certificate Authority, BACnet
+1. **A real CA** - the Chipkin BACnet SC Certificate Authority
+   ([contact Chipkin](https://store.chipkin.com/contact-us) to use it), BACnet
    International's BACCARI, or your organization's own. BACnet/SC's trust
    model is: the hub and every device it accepts must chain to a CA both sides
    trust. **Not** a public web CA a browser trusts by default - that would let
@@ -175,7 +176,7 @@ deployment needs, at minimum:
   `BACnetStack_SetBACnetSCWebSocketStatus` -
   `sc_transport/ScTransportRouter::DrainStatusEvents()` is where that happens.
 - `BACnetStack_SetBACnetSCCertificateFileObjects` plus the 4 File objects
-  (`main.cpp` section 2d) expose the certificates over BACnet.
+  (`main.cpp` section 5) expose the certificates over BACnet.
 
 ### Add a second object instance
 
@@ -193,12 +194,12 @@ to miss and the one BTL will fail you for.
 > assume: falling through a callback does **not** reliably produce an
 > error. The stack errors only for the few properties it refuses to invent —
 > `Present_Value`, `Number_Of_States`, `Relinquish_Default`, `Local_Date`,
-> `Local_Time`, and a Network Port's `APDU_Length`. For everything else it **silently substitutes a default**:
+> `Local_Time`. For everything else it **silently substitutes a default**:
 >
 > | Property | If you forget to serve it | Loud? |
 > |---|---|:--:|
 > | `Present_Value` | Error (`read-access-denied`) | yes |
-> | `Object_Name` | reads back as the string **`"undefined"`** | **no** |
+> | `Object_Name` | reads back as a placeholder, **`"Object <type>,<instance>"`** | **no** |
 > | `Units` | reads back as **`no-units` (95)** | **no** |
 > | `Out_Of_Service` | served on type alone — works by accident | n/a |
 >
@@ -220,10 +221,9 @@ to miss and the one BTL will fail you for.
 > `Units` (117)**. So the object actively claims to have the property, and then
 > answers with a default. Nothing on the wire says you forgot anything.
 >
-> So a half-added object does not look broken; it looks **healthy**. Add two of
-> them and both report `Object_Name "undefined"` — duplicate object names inside
-> one device, which is a spec violation and a hard BTL failure that every scan
-> tool will render as a perfectly good object. **"It scanned OK" is exactly the
+> So a half-added object does not look broken; it looks **healthy**: a placeholder
+> name and the wrong units, which every scan tool renders as a perfectly good
+> object. **"It scanned OK" is exactly the
 > failure mode, not evidence against it.**
 
 ```cpp
@@ -234,11 +234,12 @@ to miss and the one BTL will fail you for.
 static const uint32_t ANALOG_INPUT_2_INSTANCE = 2;   // "Bronze 2"
 static float g_analogInput2Value = 23.1f;            // its live value
 
-// 2) add the object (in main, next to the other BACnetStack_AddObject calls).
+// 2) add the object (in AddAnalogInput(), section 9, next to the other
+//    BACnetStack_AddObject call).
 //    Check the return, like every other stack call in this file.
 if (!BACnetStack_AddObject(g_deviceInstance, OBJECT_TYPE_ANALOG_INPUT, ANALOG_INPUT_2_INSTANCE)) {
     printf("Error: Failed to add Analog Input 2 (Bronze 2).\n");
-    return 1;
+    return false;
 }
 
 // 3) serve its Present_Value + Object_Name:
@@ -248,16 +249,16 @@ if (!BACnetStack_AddObject(g_deviceInstance, OBJECT_TYPE_ANALOG_INPUT, ANALOG_IN
 // 4) DO NOT SKIP: serve its Units, in GetPropertyEnumerated.
 //    Units is a REQUIRED property of an Analog Input. The existing check reads
 //    `objectInstance == ANALOG_INPUT_INSTANCE`, which is instance 1 - so without
-//    this, reading Analog Input 2's Units returns an ERROR and the object is
-//    NON-CONFORMANT. It will still appear in the Object_List and its
-//    Present_Value will read back perfectly, so the device looks healthy right
-//    up until BTL certification.
+//    this, Analog Input 2's Units silently reads back as no-units (95), with no
+//    error (see the table above). The object is wrong, yet it appears in the
+//    Object_List and its Present_Value reads back perfectly, so the device looks
+//    healthy right up until BTL certification.
 //    GetPropertyEnumerated:  AI/2 + Units -> *value = ENGINEERING_UNITS_DEGREES_CELSIUS;
 ```
 
-Then re-run AGENTS.md's "How to verify a change" steps **against Analog Input 2**, not just Analog
+Then re-run the README's Verify steps **against Analog Input 2**, not just Analog
 Input 1 — read every required property and **diff it against Analog Input 1**.
-Any property that comes back `"undefined"`, `no-units`, or `0` where object 1
+Any property that comes back as an `"Object <type>,<instance>"` placeholder name, `no-units`, or `0` where object 1
 returns something real is a step you missed. Because the failure is silent (see
 the table above), this diff is the only thing that catches it.
 
@@ -320,7 +321,7 @@ rather than against "it looked fine in the explorer":
    (see [Keeping the PICS honest](#keeping-the-pics-honest) below). A ⚠ row is a
    required property nothing serves.
 2. Read **every** property listed for **every** object with a BACnet client, and
-   compare the value against the PICS. `"undefined"`, `no-units` and `0` are the
+   compare the value against the PICS. A placeholder `"Object <type>,<instance>"` name, `no-units` and `0` are the
    three shapes a missed callback takes.
 3. Diff a new object of a type against the existing one of that type. Anything
    that differs and shouldn't is a callback that matched on instance.
@@ -331,7 +332,7 @@ rather than against "it looked fine in the explorer":
 5. For BACnet/SC specifically: confirm the SC configuration calls all return
    success at start-up and that the console prints the "listening" line once,
    then confirm the transport itself with `tests/sc/hub_listener_test.py` and
-   `tests/sc/connection_limit_test.py` - see [README.md "Testing"](README.md#testing).
+   `tests/sc/connection_limit_test.py` - see [README.md "Wire Tests"](README.md#wire-tests).
    An actual SC device connecting is verifiable, and should be verified, not
    assumed from the configuration calls succeeding alone.
 
@@ -365,7 +366,8 @@ sends both services with several zones and reads the local time back.
 
 `docs/PICS.md` is partly generated. `docs/objects.json` describes each object and
 who serves which property; the series tool regenerates the object tables from it
-plus the stack's own `docs/property-profile-reference.md` at the pinned commit:
+plus the CAS BACnet Stack's property profiles (each object type's page under
+<https://bacnetstack.com/documentation/objects/>):
 
 ```bash
 python tools/gen-objects-properties.py BACnetProfileExample-B-SCHUB-CPP            # rewrite

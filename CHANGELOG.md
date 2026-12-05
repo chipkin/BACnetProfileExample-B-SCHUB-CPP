@@ -10,6 +10,44 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Updated to CAS BACnet Stack 6.x `83e04a2d` (6.1.2, 2026-12-02).
 - `cari.cpp` no longer has the unused `Validate`, `ListCsrs`, `WriteToDir` and `ReadFromDir` (and `IsValidName`, `CsrEntry`); it keeps only the zip reader and writer the hub uses (#11).
+- **README in the series order:** "What is the B-SCHUB profile?", the device,
+  "The scenario" (with the optional BACnet/IP port, the hub connector and the
+  certificates), what it supports, the stack licence, what is in the
+  repository, prerequisites, build, run (options and keys), a new "Verify"
+  section, the Wire Tests, the profile table and the references. The README
+  no longer repeats the generated objects-and-properties tables (they are in
+  `docs/PICS.md`); it lists the object types instead (#20).
+- **BIBBs beyond the profile are marked.** B-SCHUB requires DS-RP-B, DM-DDB-B,
+  DM-DOB-B and NM-SCH-B; DS-RPM-B, DM-DCC-B, DM-TS-B and DM-UTC-B are marked as
+  supported beyond the profile in the README, the PICS and `main.cpp`, and the
+  README names the `STACK_OPTION_PROFILE_B_SCHUB` preset and the options this
+  example needs on top of it (#20).
+- **Links to the stack documentation on bacnetstack.com:** the profile and BIBB
+  pages, BACnet/SC (overview, transport callbacks, certificates, operations,
+  API), DeviceCommunicationControl, ReinitializeDevice, the device clock,
+  building the examples and presets, troubleshooting and debug logging, the
+  new-device checklist, serving property values, the property callbacks, the
+  Network Port and the `BACnetStack_Tick()` lifecycle. "What is BACnet?" now
+  points to the BACnet primer (#20).
+- **The profile example table** links each profile to its bacnetstack.com page,
+  and names the stack issues blocked examples wait on without linking them.
+- **`main.cpp` sections are numbered 1..10** by what they do, and `main()` is a
+  short checklist: the set-up steps (the log file and banner, the BACnet/IP
+  port, the BACnet/SC transport, callbacks, services, each object, the hub
+  function and connector, the certificate File objects) and the main-loop
+  steps (run limit, connection limit, TLS reload, keys) are named functions in
+  section 9, and the command line is one `ParseCommandLine()` in section 8.
+  The console counters, libwebsockets logging and the Windows 10 notice are one
+  section (7), apart from the BACnet code. Behaviour is unchanged (#20).
+- The property Get-callback comment is a short summary with a link to
+  "serving property values" (#20).
+- The README's "What the tests prove" note moved to TODO.md: the relay between
+  two connected devices is still a manual check (#20).
+- TODO.md no longer has the internal conformance-tool item, and no longer
+  lists product features.
+- Private stack issue links and numbers, internal stack file names and
+  history notes are gone from the README, PICS, TUTORIAL, `sc_transport/`,
+  `main.cpp` and `tests/sc/` (#16).
 
 ### Security
 
@@ -23,6 +61,21 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A certificate folder the hub can't open no longer ends the hub at start-up: the certificate request's file checks don't throw any more, and a failure is logged as "certificate request: not made: ..." (#9).
 - The log file is no longer emptied by `--import-cari`, `--version` or a mistyped option (the log now starts after them), nor, on Linux, by a second copy of the example started in the same folder: it takes an advisory lock (`flock`) before emptying the file and otherwise logs to its console only, as on Windows (#10).
 - When the hub ends abnormally (an uncaught exception, `abort()`, a crash, Ctrl+C or `kill`), the last output - the reason - now reaches both the console and the log file instead of being lost in the log pipe. An uncaught exception is also named ("Fatal error: uncaught exception: ..."). New test-only environment variable `BSCHUB_TEST_CRASH` and a `startup_test.py` check (#13).
+- The README's Testing table is whole again: the `cert_files_test.py` row came
+  after a paragraph and showed as stray text (#17).
+- The quick start says the demo hub certificate names only `localhost` and
+  `127.0.0.1`, and how to make a test set for another computer to connect to
+  (#15).
+- The Chipkin BACnet SC Certificate Authority is named with a way to reach it
+  (README, TUTORIAL, `certs/README.md`) (#18).
+- The [1.6.0] entry no longer presents the removed options as features of a
+  production hub or names documents customers never had (#19).
+- `main.cpp` pointed to a BACnet/SC manual and a property reference that are no
+  longer in the stack; it now links the bacnetstack.com pages (#20).
+- A declined `Object_Name` reads back as `"Object <type>,<instance>"`, not
+  `"undefined"` (code comment and TUTORIAL).
+- `GetPropertyUnsignedInteger` no longer has a branch for Network Port 1's
+  `APDU_Length`: the stack answers it for a BACnet/IP port.
 - The demo certificate set now has its `hub/` marker folder in git (`certs/cert1/device-389022/port-2/hub/.gitkeep`; git drops empty folders), so the demo set is found with any `--deviceID` (#14).
 
 ## [1.8.1] - 2026-11-02
@@ -282,8 +335,7 @@ The history of earlier versions is not carried in this repository.
 
 ### Removed
 
-These are production conveniences of the Chipkin BACnet SC Hub, not part of
-the profile:
+Removed from this example (not part of the B-SCHUB profile):
 
 - The HTTP server: status page, `/health`, `/metrics`, certificate upload and
   the `/setup` certificate guide (`--http-*`).
@@ -299,5 +351,4 @@ the profile:
   older certificate-folder layouts.
 - Certificate signing and the built-in lab CA (`--generate-certs` and
   related options).
-- The user manual, fact sheet, production-certificates guide, support policy,
-  BTL test plan, their PDFs, and the SBOM tool.
+- Documents that were not about this example.

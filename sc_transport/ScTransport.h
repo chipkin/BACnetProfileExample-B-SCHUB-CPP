@@ -93,8 +93,7 @@ struct ScTlsFiles {
 //   sourceConnectionString      - the accepted-peer string "<acceptUri>|client=N"
 //                                 the stack should use as the SOURCE ADDRESS,
 //                                 and later as the address to Send() a reply to
-//                                 (README fact 2; matches DoesConfiguredUriMatch
-//                                 in source/BACnetDataLinkSC.cpp).
+//                                 (README fact 2).
 //   destinationConnectionString - the bare accept URI (listener) or empty
 //                                 (connector).
 struct ScReceivedFrame {
@@ -106,7 +105,7 @@ struct ScReceivedFrame {
 // A connection-status change to report to the stack via
 // BACnetStack_SetBACnetSCWebSocketStatus(uri, uriLength, status, closeCode).
 // `status` uses BACnetSCConstants::BACnetSCWebsocketStatus exactly (README
-// fact 3, source/BACnetSCConstants.h - Connecting=1, Connected=2,
+// fact 3 - Connecting=1, Connected=2,
 // Disconnected=3, Error=4).
 //
 // For an ACCEPTED peer this class only ever queues Disconnected/Error (never

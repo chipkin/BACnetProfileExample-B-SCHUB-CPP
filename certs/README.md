@@ -3,8 +3,9 @@
 **Every private key here, including the CA's, is published with this example,
 so anyone can make a certificate this hub trusts. Use them only for testing on
 an isolated network.** For real certificates use a Certificate Authority (the
-Chipkin BACnet SC Certificate Authority, BACnet International's BACCARI, or
-your own) - see the [README](../README.md#certificates).
+Chipkin BACnet SC Certificate Authority - [contact Chipkin](https://store.chipkin.com/contact-us)
+to use it - BACnet International's BACCARI, or your own) - see the
+[README](../README.md#certificates).
 
 This set lets the example run out of the box: `BACnetExampleBSCHUB` reads
 `./certs` by default. It was made with

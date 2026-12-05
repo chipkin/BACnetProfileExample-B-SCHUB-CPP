@@ -11,15 +11,23 @@
 // Chipkin BACnet SC Hub product (PRODUCT_CONTACT below).
 //
 // This example implements the BACnet "B-SCHUB" (BACnet Secure Connect Hub)
-// device profile with the CAS BACnet Stack:
+// device profile with the CAS BACnet Stack. The profile requires four BIBBs:
 //
 //     DS-RP-B   - respond to ReadProperty requests,
-//     DS-RPM-B  - respond to ReadPropertyMultiple requests,
 //     DM-DDB-B  - respond to Who-Is/I-Am (device discovery),
 //     DM-DOB-B  - respond to Who-Has/I-Have (object discovery),
-//     DM-DCC-B  - respond to DeviceCommunicationControl,
 //     NM-SCH-B  - operate a BACnet/SC hub function: accept SC node connections
 //                 and relay traffic between them.
+//
+// Beyond the profile, it also supports:
+//
+//     DS-RPM-B  - respond to ReadPropertyMultiple requests,
+//     DM-DCC-B  - respond to DeviceCommunicationControl,
+//     DM-TS-B   - TimeSynchronization,
+//     DM-UTC-B  - UTCTimeSynchronization.
+//
+// The BACnet/SC hub function is sections 4 to 6 and the set-up steps in
+// section 9; sections 1, 2 and 3 are the device it runs on.
 //
 // It keeps the series' base sensor object, Analog Input 1, with its colour
 // name (the convention shared across this example series). The Network Port
@@ -48,16 +56,17 @@
 //
 // This profile does NOT require WriteProperty, COV, alarms, scheduling or
 // trending, so this example leaves those off. The only writes it accepts are
-// the BACnet/SC certificate procedures (clause 19.8.3, section 2d-ii below) and
+// the BACnet/SC certificate procedures (clause 19.8.3, section 6 below) and
 // the File objects' Archive flag (cl. 12.13: writable).
 //
 // -----------------------------------------------------------------------------
 // BACNET/SC TRANSPORT (NM-SCH-B) - see sc_transport/README.md for the full
 // design; this section is the summary.
 //
-// Read from submodules/cas-bacnet-stack/docs/CAS BACnet Stack - BACnet SC
-// Manual_v6.md and the doc comments on every BACnetStack_*SC* / *Websocket*
-// export in CASBACnetStackDLL.h (search "BACnetSC Functions"): the stack owns
+// The stack's BACnet/SC documentation:
+//   https://bacnetstack.com/documentation/data-links/bacnet-sc/
+// and the doc comments on every BACnetStack_*SC* / *Websocket* export in
+// CASBACnetStackDLL.h (search "BACnetSC Functions") say the stack owns
 // the BACnet/SC PROTOCOL - the Hello handshake, the hub function's state
 // machine, BVLC framing, certificate-object bookkeeping, the SC Network Port
 // properties. It does NOT own the transport. Verbatim, from the doc comment on
@@ -95,7 +104,7 @@
 // Network Port 2's SC certificate properties (Operational_Certificate_File,
 // Certificate_Signing_Request_File, Issuer_Certificate_Files) point at 4 File
 // objects (see the object list above), served from --sc-cert-dir by
-// RegisterCallbackReadFile (section 2d below) - never the private key (it has
+// RegisterCallbackReadFile (section 5 below) - never the private key (it has
 // no File object at all). Certificate validation is entirely this example's
 // job: the stack has no TLS path of its own and no certificate-validation
 // callback. This device's certificate policy is CA-chain validation, performed
@@ -140,7 +149,7 @@
 using namespace CASBACnetStackExampleConstants;
 
 // -----------------------------------------------------------------------------
-// 1. Example + device configuration
+// 1. Configuration: the device's identity, its objects and the hub's limits
 // -----------------------------------------------------------------------------
 static const char* APP_NAME = "BACnet B-SCHUB (BACnet/SC Hub) Example - C++";
 static const char* APP_VERSION = "1.8.1";
@@ -157,6 +166,8 @@ static uint32_t g_deviceInstance = 389022;
 // site announcing itself as a Chipkin example. None of it is cosmetic:
 // Object_Name must be unique across the BACnet internetwork, and Model_Name /
 // Vendor_Identifier are what a building operator uses to identify your device.
+// The full checklist for a new device:
+//   https://bacnetstack.com/documentation/getting-started/new-device-checklist/
 // -----------------------------------------------------------------------------
 
 // Your BACnet Vendor Identifier. 389 = Chipkin Automation Systems; change this
@@ -210,20 +221,16 @@ static const uint32_t ANALOG_INPUT_INSTANCE = 1;       // "Bronze"
 // Network Port 1 - the OPTIONAL BACnet/IP port (UDP). The hub is BACnet/SC-only
 // by default: Network Port 1 and its UDP socket exist only when --port <n> is
 // given (g_bacnetIpEnabled), for finding and managing the hub over plain
-// BACnet/IP. It is the port the pre-1.7 releases had.
+// BACnet/IP.
 static const uint32_t NETWORK_PORT_INSTANCE = 1;       // "BACnet IP"
 static bool g_bacnetIpEnabled = false;                 // set by --port
-static const uint32_t MAX_APDU_LENGTH = 1476;          // BACnet/IP APDU length
 
 // Network Port 2 - the BACnet/SC port, hosting the hub function (NM-SCH-B).
 // It keeps instance 2 - the CARI certificate tree names the port
 // (cert1/device-<n>/port-2/), so certificate sets made for this example keep
 // working.
-// BACnetNetworkType::secureConnect = 11 (source/BACnetNetworkType.h). This is a
-// LOCAL constant, not added to common/CASBACnetStackExampleConstants.h - that
-// file is the series-wide vendored common/ helper (owned by B-SS-CPP; changing
-// it is a separate, serialised change across the whole series). A single
-// example needing one extra constant does not justify a common/ change.
+// BACnetNetworkType secure-connect = 11 (ANSI/ASHRAE 135 clause 21). A local
+// constant: common/CASBACnetStackExampleConstants.h does not have it.
 static const uint8_t NETWORK_PORT_NETWORK_TYPE_SECURE_CONNECT = 11;
 static const uint32_t SC_NETWORK_PORT_INSTANCE = 2;     // "BACnet SC"
 
@@ -231,19 +238,19 @@ static const uint32_t SC_NETWORK_PORT_INSTANCE = 2;     // "BACnet SC"
 // time. The limit is a ceiling that cannot be raised: --sc-max-hub-connections
 // may only LOWER it (1 to 4), and a larger value is refused at start-up. The
 // value in force (g_scMaxHubConnections) is passed to
-// BACnetStack_SetBACnetSCHubFunctionConfig in main(); the STACK enforces it: its
+// BACnetStack_SetBACnetSCHubFunctionConfig (section 9); the STACK enforces it: its
 // hub function refuses a Connect-Request once the accepted-connection table
 // holds this many devices - a BACnet/SC protocol-level refusal (the
 // WebSocket/TLS handshake in sc_transport/ScTransport completes first; the
-// stack answers the BVLC-SC Connect-Request that follows with a NAK). main()'s
-// loop notices the refusal and logs CONNECTION_LIMIT_MESSAGE_FORMAT (at most
-// once a minute).
+// stack answers the BVLC-SC Connect-Request that follows with a NAK). The main
+// loop notices the refusal (ReportConnectionLimit) and logs
+// CONNECTION_LIMIT_MESSAGE_FORMAT (at most once a minute).
 static const uint16_t SC_MAX_HUB_CONNECTIONS_LIMIT = 4;
 static uint16_t g_scMaxHubConnections = SC_MAX_HUB_CONNECTIONS_LIMIT;
 
 // THE RUN LIMIT. This example stops by itself after 24 hours (exit code 0,
 // with RUN_LIMIT_MESSAGE_FORMAT); restarting it starts a new 24 hours.
-// Checked in main()'s loop against g_startTime.
+// Checked in the main loop against g_startTime (RunLimitReached).
 //
 // FOR AUTOMATED TESTS ONLY, the environment variable
 // BSCHUB_TEST_RUN_LIMIT_SECONDS=<n> shortens it to n seconds (1 to
@@ -295,8 +302,9 @@ static uint16_t g_scRateLimitTotal = SC_RATE_LIMIT_TOTAL_DEFAULT;
 
 // BACnet/SC interoperability relaxations, both OFF by default. 135-2024 AB.2.2
 // makes the Hello destination option mandatory on a Connect-Request and a
-// Connect-Accept; some implementations (YABE, for one) leave it out. main() ORs
-// the chosen bits into BACnetStack_SetBACnetSCCompatibilityFlags (device-wide):
+// Connect-Accept; some implementations (YABE, for one) leave it out.
+// AddScNetworkPortAndHubFunction() (section 9) ORs the chosen bits into
+// BACnetStack_SetBACnetSCCompatibilityFlags (device-wide):
 //   SC_COMPATIBILITY_ACCEPT_CONNECT_ACCEPT_WITHOUT_HELLO (0x01,
 //     --sc-accept-hub-without-hello): the hub CONNECTOR (--sc-hub-uri) accepts
 //     a Connect-Accept without Hello from the hub it dials.
@@ -317,10 +325,9 @@ static const uint32_t PROPERTY_IDENTIFIER_DAYLIGHT_SAVINGS_STATUS = 24;
 static const uint32_t PROPERTY_IDENTIFIER_UTC_OFFSET = 119;
 
 // The 4 File objects Network Port 2's SC certificate properties point at - see
-// BACnetStack_SetBACnetSCCertificateFileObjects's call in main() and
-// RegisterCallbackReadFile in section 2d. Same "local constant, not common/"
-// rationale as NETWORK_PORT_NETWORK_TYPE_SECURE_CONNECT above. Named for what
-// each one is rather than a colour - see the file header note above for why.
+// BACnetStack_SetBACnetSCCertificateFileObjects's call in section 9 and
+// RegisterCallbackReadFile in section 5. Named for what each one is rather
+// than a colour - see the file header note above for why.
 static const uint32_t FILE_OPERATIONAL_CERT_INSTANCE = 1;  // "Operational Certificate"     - opr-hub.pem
 static const uint32_t FILE_CSR_INSTANCE = 2;                // "Certificate Signing Request" - csr-hub.pem
 static const uint32_t FILE_ISSUER_CERT_1_INSTANCE = 3;      // "Issuer Certificate Slot 1"   - iss-1.pem
@@ -332,8 +339,8 @@ static const uint32_t FILE_ISSUER_CERT_2_INSTANCE = 4;      // "Issuer Certifica
 // there is no record structure to a PEM file.
 static const uint8_t FILE_ACCESS_METHOD_STREAM = 1;
 
-// BACnetObjectType::file (submodules/cas-bacnet-stack/source/BACnetObjectType.h) and the File
-// object's own required-property identifiers (BACnetPropertyIdentifier.h) - none of these are in
+// The File object type (BACnetObjectType file = 10) and the File object's own
+// required-property identifiers (BACnetPropertyIdentifier) - none of these are in
 // common/CASBACnetStackExampleConstants.h, so they are defined locally here.
 static const uint16_t OBJECT_TYPE_FILE = 10;
 static const uint32_t PROPERTY_IDENTIFIER_ARCHIVE = 13;
@@ -346,7 +353,7 @@ static const uint32_t PROPERTY_IDENTIFIER_READ_ONLY = 99;
 // act on it; it only holds the flag a client wrote, until the next start.
 static bool g_fileArchive[4] = {false, false, false, false};
 
-// AtomicReadFile (BACnetServicesSupported.h: atomicReadFile = 6) - its own
+// AtomicReadFile (BACnetServicesSupported atomicReadFile = 6) - its own
 // confirmed service, NOT implied by adding a File object: without it a client's
 // AtomicReadFile against the device times out rather than erroring.
 static const uint32_t SERVICE_ATOMIC_READ_FILE = 6;
@@ -357,7 +364,7 @@ static const uint32_t SERVICE_ATOMIC_READ_FILE = 6;
 // SERVICE_WRITE_PROPERTY) and AtomicWriteFile's a new certificate into a
 // certificate File object, then sends ReinitializeDevice ACTIVATE_CHANGES
 // (SERVICE_REINITIALIZE_DEVICE). See cert_store.h for how the writes are staged.
-static const uint32_t SERVICE_ATOMIC_WRITE_FILE = 7;     // BACnetServicesSupported.h atomicWriteFile
+static const uint32_t SERVICE_ATOMIC_WRITE_FILE = 7;     // BACnetServicesSupported atomicWriteFile
 // BACnetReinitializedStateOfDevice activateChanges (WARMSTART comes from common/).
 static const uint32_t REINITIALIZE_STATE_ACTIVATE_CHANGES = 7;
 static const uint32_t ERROR_CODE_INVALID_CONFIGURATION_DATA = 46;
@@ -402,7 +409,7 @@ static std::string g_scCertDir = "./certs";
 // start-up from cert_layout.h, used everywhere a certificate or key file is
 // named.
 static CertLayout::HubCertPaths g_certPaths;
-// Built from g_scPort once the command line has been parsed - see main().
+// Built from g_scPort once the command line has been parsed - see ConfigureScTransport().
 // "0.0.0.0" binds every interface (ScTransport::StartListening treats that
 // host - or an empty one - as "bind all", the same as a NULL lws iface).
 static std::string g_scHubAcceptUri;
@@ -416,7 +423,8 @@ static std::string g_scHubUri;      // primary hub URI to dial; empty = connecto
 static std::string g_scFailoverUri; // optional failover hub URI; empty = none configured
 
 // Process start time (steady clock - immune to wall-clock adjustments),
-// captured in main() - the uptime the 'm' console key prints.
+// captured at start-up (StartLogAndShowBanner) - the uptime the 'm' console
+// key prints, and the start of the run limit.
 static std::chrono::steady_clock::time_point g_startTime;
 
 // The real WebSocket/TLS transport (sc_transport/ScTransport.h) and the glue
@@ -456,54 +464,33 @@ static const uint8_t SC_DEVICE_UUID[16] = {
 static float g_analogInput1Value = 21.5f;
 
 // -----------------------------------------------------------------------------
-// 2. Property "get" callbacks
+// 2. Property Get callbacks: answer a client's ReadProperty (and the Device's clock)
+//    https://bacnetstack.com/documentation/using-the-stack/serving-property-values/
 //
-// The stack calls these when a client reads a property. For each data type the
-// stack uses a separate callback. We return true (and fill *value) when we
-// recognise the (object, property) pair, and false otherwise.
+// The stack calls these when a client reads a property, one callback per data
+// type. Return true (and fill *value) for an (object, property) pair you serve,
+// and false for anything else.
 //
-// THE errorCode OUT-PARAMETER. Every Get callback ends with uint32_t* errorCode.
-// The stack PRESETS it to success (84) before the call, and reads it only if you
-// return false. That gives a declining callback two distinct meanings:
+// A false return is not always an error on the wire. The stack answers an error
+// only for the few properties it will not invent (Present_Value,
+// Number_Of_States, Relinquish_Default, Local_Date, Local_Time). For any other
+// property it substitutes a default: Object_Name "Object <type>,<instance>",
+// Units no-units, otherwise a zero value. Required Device properties such as
+// Max_APDU_Length_Accepted are answered that way, so do not end a callback with
+// an error. The last argument, errorCode, is read only when you return false:
+// set it only where this device knows the read is wrong (no Get callback here
+// needs to).
 //
-//   1. return false and LEAVE errorCode ALONE  -> "I have no opinion on this
-//      property." The stack falls back to its own handling (see below).
-//   2. return false and SET *errorCode         -> "This read fails, with THIS
-//      BACnet error." The client gets exactly that Error-PDU.
-//
-// WHAT false-WITHOUT-AN-ERROR-CODE ACTUALLY DOES - the most important paragraph
-// in this file, and the opposite of what most people assume. It does NOT
-// reliably produce a BACnet error. The stack errors only for the handful of
-// properties it refuses to invent: Present_Value, Number_Of_States,
-// Relinquish_Default, Local_Date, Local_Time, and a Network Port's APDU_Length
-// (declining one of those now reads back as Error: read-access-denied, where
-// older stack versions said value-not-initialized).
-// For EVERYTHING ELSE, a false return means the stack SILENTLY SUBSTITUTES a
-// default:
-//     Object_Name -> the literal string "undefined"
-//     Units       -> no-units (95)
-//     otherwise   -> a datatype zero-value
-//
-// AND THAT FALLBACK IS LORE-BEARING, WHICH IS WHY WE DO NOT "FIX" IT HERE.
-// It is tempting to end every callback with *errorCode = unknown-property so
-// nothing is ever silently invented. That breaks the device. The stack relies on
-// the decline-and-fabricate path to answer required properties the application
-// is not expected to serve - the Device's Max_APDU_Length_Accepted, APDU_Timeout
-// and Number_Of_APDU_Retries among them. Name an error on the catch-all return
-// and those required properties start failing instead of answering.
-// So: set *errorCode ONLY where THIS device knows the read is wrong. There is
-// exactly one such case below (State_Text with an out-of-range array index); the
-// catch-all `return false` at the end of each callback deliberately leaves
-// errorCode alone.
+// Adding an object? Most callbacks match on type AND instance, so a new instance
+// falls through them silently. TUTORIAL.md "Add a second object instance" lists
+// every edit, and why the result must be read back and compared.
 // -----------------------------------------------------------------------------
 
-// -----------------------------------------------------------------------------
-// 2a-i. File object helpers - map a File object instance to the file it serves
-// under --sc-cert-dir, and read that file's size/bytes/mtime. Shared by
+// File object helpers: map a File object instance to the file it serves under
+// --sc-cert-dir, and read that file's size/bytes/mtime. Shared by
 // GetPropertyCharString/UnsignedInteger/Bool/Date/Time and
-// RegisterCallbackReadFile below (section 2d). NEVER lists the private key
-// here - it has no File object and is never reachable through any of these.
-// -----------------------------------------------------------------------------
+// RegisterCallbackReadFile (section 5). NEVER lists the private key here - it
+// has no File object and is never reachable through any of these.
 
 // True if fileInstance is one of the 4 certificate/CSR File objects above.
 static bool IsScCertFileInstance(const uint32_t fileInstance) {
@@ -607,10 +594,6 @@ bool GetPropertyUnsignedInteger(const uint32_t deviceInstance, const uint16_t ob
         return true;
     }
     if (g_bacnetIpEnabled && objectType == OBJECT_TYPE_NETWORK_PORT && objectInstance == NETWORK_PORT_INSTANCE) {
-        if (propertyIdentifier == PROPERTY_IDENTIFIER_APDU_LENGTH) {
-            *value = MAX_APDU_LENGTH;
-            return true;
-        }
         if (propertyIdentifier == PROPERTY_IDENTIFIER_REFERENCE_PORT) {
             *value = NETWORK_PORT_REFERENCE_PORT_NONE;
             return true;
@@ -622,10 +605,10 @@ bool GetPropertyUnsignedInteger(const uint32_t deviceInstance, const uint16_t ob
     }
     // File_Size (required; no stack default) - the real on-disk byte count of the
     // file this File object serves, so it always agrees with what
-    // RegisterCallbackReadFile (section 2d) actually returns. If the cert file is
+    // RegisterCallbackReadFile (section 5) actually returns. If the cert file is
     // missing (StatScCertFile fails), decline without an error code (see the
-    // errorCode-out-parameter note at the top of this file) rather than claim 0 -
-    // the stack falls back to its own generic default.
+    // section 2 header) rather than claim 0 - the stack falls back to its own
+    // generic default.
     if (objectType == OBJECT_TYPE_FILE && propertyIdentifier == PROPERTY_IDENTIFIER_FILE_SIZE) {
         long size = 0;
         time_t mtime = 0;
@@ -705,7 +688,9 @@ bool GetPropertyBool(const uint32_t deviceInstance, const uint16_t objectType,
 // daylight saving transition on its own - write Daylight_Savings_Status when it
 // happens. A device with a real-time clock would set that clock instead of keeping
 // an offset. GetClock is also the time the stack reads for its timeouts and
-// subscriptions, so a synchronization moves those too.
+// subscriptions, so a synchronization moves those too. (DM-TS-B and DM-UTC-B
+// are beyond the B-SCHUB profile.)
+// https://bacnetstack.com/documentation/platforms/time/
 static CASBACnetTime GetClock() {
     return (CASBACnetTime)(time(NULL) + g_clockOffsetSeconds);
 }
@@ -976,8 +961,8 @@ bool GetPropertyOctetString(const uint32_t deviceInstance, const uint16_t object
 
 // Description (optional property) of each object: what it is for in this
 // example. Kept under ~250 characters - a longer string than the stack's
-// character-string buffer aborts the read instead of truncating (found on
-// B-BC). Returns "" for an object this device doesn't have.
+// character-string buffer aborts the read instead of truncating. Returns "" for
+// an object this device doesn't have.
 static std::string ObjectDescription(const uint16_t objectType, const uint32_t objectInstance) {
     if (objectType == OBJECT_TYPE_DEVICE && objectInstance == g_deviceInstance) {
         return std::string("CAS BACnet Stack example: a BACnet/SC hub (B-SCHUB profile), ") +
@@ -1024,8 +1009,8 @@ static bool ReturnCharacterString(const char* text, char* value,
                                   const uint32_t maxElementCount,
                                   uint8_t* encodingType) {
     uint32_t length = (uint32_t)strlen(text);
-    // The stack fails a string that fills its whole buffer (stack issue
-    // #2487), so leave at least one byte free - and never cut a multi-byte
+    // The stack fails a string that fills its whole buffer, so leave at least
+    // one byte free - and never cut a multi-byte
     // UTF-8 character in half. Every string this example serves is well under
     // the limit, so this only guards against surprises.
     if (maxElementCount > 0 && length >= maxElementCount) {
@@ -1055,7 +1040,7 @@ bool GetPropertyCharString(const uint32_t deviceInstance, const uint16_t objectT
     (void)propertyArrayIndex;
     (void)errorCode;
 
-    // Description (optional, enabled on every object in main()) - what each
+    // Description (optional, enabled on every object in section 9) - what each
     // object is for in this example. See ObjectDescription().
     if (propertyIdentifier == PROPERTY_IDENTIFIER_DESCRIPTION) {
         const std::string description = ObjectDescription(objectType, objectInstance);
@@ -1091,8 +1076,8 @@ bool GetPropertyCharString(const uint32_t deviceInstance, const uint16_t objectT
         }
     }
 
-    // File_Type (required; no stack default - property-profile-reference.md's File
-    // section) - all 4 File objects hold PEM text (certificates/CSR), never the key.
+    // File_Type (required; no stack default) - all 4 File objects hold PEM text
+    // (certificates/CSR), never the key.
     if (propertyIdentifier == PROPERTY_IDENTIFIER_FILE_TYPE && objectType == OBJECT_TYPE_FILE &&
         IsScCertFileInstance(objectInstance)) {
         return ReturnCharacterString("application/x-pem-file", value, valueElementCount, maxElementCount, encodingType);
@@ -1119,7 +1104,9 @@ bool GetPropertyCharString(const uint32_t deviceInstance, const uint16_t objectT
 }
 
 // -----------------------------------------------------------------------------
-// 2b. DeviceCommunicationControl callback (DM-DCC-B).
+// 3. DeviceCommunicationControl: accept a client's request to stop or resume
+//    communicating (DM-DCC-B, beyond the B-SCHUB profile)
+//    https://bacnetstack.com/documentation/using-the-stack/device-communication-control/
 //
 // A management station sends DeviceCommunicationControl to tell a device to stop
 // or resume communicating - useful to quiet a noisy device during commissioning.
@@ -1159,8 +1146,11 @@ bool DeviceCommunicationControl(const uint32_t deviceInstance, const uint8_t ena
 }
 
 // -----------------------------------------------------------------------------
-// 2c. BACnet/SC transport (NM-SCH-B) - see the file header for the design.
-// The stack drives the SC protocol and asks the HOST to actually accept and
+// 4. BACnet/SC transport callbacks: open and close the hub's WebSocket/TLS
+//    connections (NM-SCH-B)
+//    https://bacnetstack.com/documentation/data-links/bacnet-sc/transport-callbacks/
+//
+// See the file header for the design. The stack drives the SC protocol and asks the HOST to actually accept and
 // close WebSocket(+TLS) connections through these callbacks; each one below is
 // a thin forward to g_scTransport (sc_transport/ScTransport.h). The stack owns
 // the URI strings' storage only for the duration of the call, so every forward
@@ -1170,8 +1160,8 @@ bool DeviceCommunicationControl(const uint32_t deviceInstance, const uint8_t ena
 
 // The stack asks us to OPEN an outbound WebSocket/TLS connection to a URI - the
 // hub CONNECTOR/initiator role. Forwards to ScTransport::Connect(); only
-// reached when --sc-hub-uri configured the connector role (see main()'s
-// BACnetStack_SetBACnetSCHubConnectorForNetworkPort call). The stack discards
+// reached when --sc-hub-uri configured the connector role (see
+// ConfigureHubConnector() in section 9). The stack discards
 // this return value for the hub-connector path anyway; ScTransport::Connect()
 // still returns honestly (true only if the connection ATTEMPT actually started).
 bool CallbackInitiateWebsocket(const char* websocketUri, const uint32_t websocketUriLength) {
@@ -1189,8 +1179,8 @@ void CallbackDisconnectWebsocket(const char* websocketUri, const uint32_t websoc
 
 // The stack asks us to START ACCEPTING inbound WebSocket connections on a URI -
 // the hub function's accept role (NM-SCH-B). This can fire synchronously from
-// inside BACnetStack_AddBACnetSCAcceptUri() (called from main() below), and the
-// stack retries every Tick() while this returns false -
+// inside BACnetStack_AddBACnetSCAcceptUri() (called from
+// AddScNetworkPortAndHubFunction() in section 9), and the stack retries every Tick() while this returns false -
 // ScTransport::StartListening() implements exactly that contract (returns
 // false + logs once if the certificate files are missing, retried silently
 // after that).
@@ -1220,10 +1210,13 @@ void CallbackBACnetSCStateChange(const uint32_t deviceInstance, const uint32_t n
 }
 
 // -----------------------------------------------------------------------------
-// 2d. File objects - AtomicReadFile for the 4 certificate/CSR File objects
-// Network Port 2's SC certificate properties point at (see
-// BACnetStack_SetBACnetSCCertificateFileObjects in main()). NEVER serves the
-// private key - see the file header and each function's own comment below.
+// 5. Certificate File objects: serve a client's AtomicReadFile
+//    https://bacnetstack.com/documentation/data-links/bacnet-sc/certificates/
+//
+// The 4 certificate/CSR File objects Network Port 2's SC certificate
+// properties point at (see AddCertificateFileObjects() in section 9). NEVER
+// serves the private key - see the file header and each function's own
+// comment below.
 // -----------------------------------------------------------------------------
 
 // Serves AtomicReadFile against the 4 File objects above by reading the actual
@@ -1273,7 +1266,9 @@ bool CallbackReadFile(const uint32_t deviceInstance, const uint32_t fileInstance
 }
 
 // -----------------------------------------------------------------------------
-// 2d-ii. Writing certificates over BACnet (ANSI/ASHRAE 135-2024 clause 19.8.3)
+// 6. Writing certificates over BACnet: the clause 19.8.3 certificate
+//    procedures, ReinitializeDevice and the Network Port Command
+//    https://bacnetstack.com/documentation/using-the-stack/reinitialize-device/
 //
 // The device-B side of the BACnet/SC certificate procedures - what the CAS
 // BACnet Explorer's certificate page drives:
@@ -1479,7 +1474,8 @@ bool NetworkPortCommand(const uint32_t deviceInstance, const uint32_t networkPor
 }
 
 // -----------------------------------------------------------------------------
-// 2e. The 'm' console key: BACnet/SC connection and traffic counters.
+// 7. Console and logging: the 'm' key, libwebsockets' log lines and the
+//    Windows 10 notice (not BACnet code)
 // -----------------------------------------------------------------------------
 
 // "1d 2h 3m 4s" - only the units actually needed.
@@ -1502,8 +1498,9 @@ static std::string FormatUptime(const uint64_t totalSeconds) {
     return std::string(buf);
 }
 
-// The counters ScTransport keeps (ScTransport::GetMetrics()), for a human
-// reading the console.
+// The 'm' console key: the BACnet/SC connection and traffic counters
+// ScTransport keeps (ScTransport::GetMetrics()), for a human reading the
+// console.
 static void PrintConnectionCounters() {
     const CASSc::ScTransportMetrics m = g_scTransport.GetMetrics();
     const uint64_t uptime = static_cast<uint64_t>(
@@ -1525,12 +1522,12 @@ static void PrintConnectionCounters() {
     printf("------------------------------------------------------------------------\n");
 }
 
-// -----------------------------------------------------------------------------
-// 2f. libwebsockets logging integration. lws's own internal debug/warning/error
-// lines (e.g. "lws_tls_server_accept: client cert CN '...'") would otherwise
-// print however lws's build configured them - unformatted, no timestamp, not
-// through CASExampleHelper::Log. lws_set_log_level(level, callback) in main()
-// routes them through the SAME facility every other log line uses.
+// libwebsockets' own log lines. lws's internal debug/warning/error lines (e.g.
+// "lws_tls_server_accept: client cert CN '...'") would otherwise print however
+// lws's build configured them - unformatted, no timestamp, not through
+// CASExampleHelper::Log. StartLogAndShowBanner() (section 9) passes this to
+// lws_set_log_level(), so they go through the SAME facility every other log
+// line uses.
 //
 // Level choice: LLL_ERR | LLL_WARN | LLL_NOTICE - lws's own build default
 // ("err, warn, notice", per lws_set_log_level's doc comment in lws-logs.h).
@@ -1538,8 +1535,8 @@ static void PrintConnectionCounters() {
 // per-byte protocol trace, far too noisy for a tutorial's log output.
 static void LwsLogCallback(int level, const char* line) {
     // lws hands us its own already-formatted line, which may carry a
-    // trailing '\n' (and sometimes '\r\n' - observed on Windows builds) -
-    // strip it so it does not produce a blank line between lws's text and
+    // trailing '\n' (and sometimes '\r\n' on Windows builds) - strip it so it
+    // does not produce a blank line between lws's text and
     // CASExampleHelper::Log's own trailing '\n', and so lws's text sits
     // cleanly after Log's "<UTC timestamp> [LEVEL] " prefix instead of
     // wrapping onto its own line.
@@ -1564,8 +1561,7 @@ static void LwsLogCallback(int level, const char* line) {
     CASExampleHelper::Log(mapped, "lws: %s", text.c_str());
 }
 
-// -----------------------------------------------------------------------------
-// 2g. Windows 10 notice.
+// The Windows 10 notice.
 //
 // BACnet/SC requires TLS 1.3. The hub itself is fine on Windows 10 - it uses
 // OpenSSL - but Windows' own TLS stack (Schannel) only makes TLS 1.3 client
@@ -1576,8 +1572,6 @@ static void LwsLogCallback(int level, const char* line) {
 //
 // RtlGetVersion, not GetVersionEx: without a compatibility manifest,
 // GetVersionEx reports Windows 8 on every later version.
-// -----------------------------------------------------------------------------
-
 static void WarnIfWindows10() {
 #if defined(_WIN32)
     typedef LONG(WINAPI * RtlGetVersionFn)(OSVERSIONINFOEXW*);
@@ -1609,11 +1603,11 @@ static void WarnIfWindows10() {
 }
 
 // -----------------------------------------------------------------------------
-// 3. main()
+// 8. Command line: the options, their checks and --help
 // -----------------------------------------------------------------------------
 
-// The command line. Every option the example knows is listed here, so a typo
-// or a value left off is an error instead of being silently ignored.
+// Every option the example knows is listed here, so a typo or a value left off
+// is an error instead of being silently ignored.
 static const char* const kValueOptions[] = {
     "--port", "--sc-port", "--sc-cert-dir", "--import-cari", "--deviceID", "--device-name",
     "--ip-network-number", "--sc-network-number", "--sc-hub-uri", "--sc-failover-uri",
@@ -1891,49 +1885,32 @@ static void PrintUsage() {
     printf("  m     - show the BACnet/SC connection and traffic counters\n");
 }
 
-int main(int argc, char** argv) {
-    // Show printf output immediately, even when stdout is piped to a file.
-    setvbuf(stdout, NULL, _IONBF, 0);
+// What ParseCommandLine() tells main() to do.
+enum class ParseResult { Run, ExitSuccess, ExitError };
 
-    // --- Load the CAS BACnet Stack -------------------------------------------
-    if (!LoadBACnetFunctions()) {
-        fprintf(stderr, "Error: failed to load the CAS BACnet Stack: %s\n",
-                CASBACnetStackAdapter_LastError());
-        return 1;
-    }
-
-    // g_firmwareRevision (Device object property 44) - the STACK's version, not
-    // this example's own (that's Application_Software_Version/APP_VERSION).
-    // Must happen after LoadBACnetFunctions() (these getters ARE some of the
-    // functions it loads) and before the Device object is ever readable.
-    {
-        char buf[32];
-        snprintf(buf, sizeof(buf), "%u.%u.%u.%u",
-                 BACnetStack_GetAPIMajorVersion(), BACnetStack_GetAPIMinorVersion(),
-                 BACnetStack_GetAPIPatchVersion(), BACnetStack_GetAPIBuildVersion());
-        g_firmwareRevision = buf;
-    }
-
-    // --- Command line ---------------------------------------------------------
+// Reads every option into the settings of section 1. --help and --version
+// print and exit, and a bad value is reported (and stops the start) here,
+// before the example opens a socket or touches a certificate.
+static ParseResult ParseCommandLine(const int argc, char** argv) {
     if (!ValidateCommandLine(argc, argv)) {
-        return 1;
+        return ParseResult::ExitError;
     }
     if (HasFlag(argc, argv, "--help") || HasFlag(argc, argv, "-h") || HasFlag(argc, argv, "/?")) {
         PrintUsage();
-        return 0;
+        return ParseResult::ExitSuccess;
     }
     if (HasFlag(argc, argv, "--version")) {
         CASExampleHelper::PrintVersion(APP_NAME, APP_VERSION);
-        return 0;
+        return ParseResult::ExitSuccess;
     }
 
     if (!ParsePortOption(argc, argv, "--sc-port", &g_scPort)) {
-        return 1;
+        return ParseResult::ExitError;
     }
     // --port turns the optional BACnet/IP port on (off by default).
     if (HasFlag(argc, argv, "--port")) {
         if (!ParsePortOption(argc, argv, "--port", &g_bacnetIpUdpPort)) {
-            return 1;
+            return ParseResult::ExitError;
         }
         g_bacnetIpEnabled = true;
     }
@@ -1946,102 +1923,99 @@ int main(int argc, char** argv) {
         // filesystem root (and the start-up certificate request would go there).
         fprintf(stderr, "Error: the certificate folder (--sc-cert-dir) is empty. Use \".\" for the current "
                         "folder.\n");
-        return 1;
+        return ParseResult::ExitError;
     }
     g_scAcceptDeviceWithoutHello = ParseSwitchArg(argc, argv, "--sc-accept-device-without-hello");
     g_scAcceptHubWithoutHello = ParseSwitchArg(argc, argv, "--sc-accept-hub-without-hello");
 
-    // The hub extras: device name, network numbers, the connection limit, the
-    // rate limits and the hub connector. Every value is checked here, so a bad
-    // one stops the start instead of being silently ignored.
-    {
-        const std::string deviceName = ParseStringArg(argc, argv, "--device-name");
-        if (HasFlag(argc, argv, "--device-name")) {
-            g_deviceName = deviceName;
-            if (g_deviceName.empty() || g_deviceName.size() > MAX_DEVICE_NAME_BYTES || !IsValidUtf8(g_deviceName)) {
-                fprintf(stderr, "Error: --device-name must be 1 to %u bytes of UTF-8 text (got %u bytes%s).\n",
-                        (unsigned)MAX_DEVICE_NAME_BYTES, (unsigned)g_deviceName.size(),
-                        IsValidUtf8(g_deviceName) ? "" : ", not valid UTF-8");
-                return 1;
-            }
-        }
-        if (!ParseUIntOption(argc, argv, "--ip-network-number", 1, 65534, &g_ipNetworkNumber) ||
-            !ParseUIntOption(argc, argv, "--sc-network-number", 1, 65534, &g_scNetworkNumber) ||
-            !ParseUIntOption(argc, argv, "--sc-rate-limit", 0, 65535, &g_scRateLimit) ||
-            !ParseUIntOption(argc, argv, "--sc-rate-limit-total", 0, 65535, &g_scRateLimitTotal)) {
-            return 1;
-        }
-        if (g_ipNetworkNumber != 0 && !g_bacnetIpEnabled) {
-            fprintf(stderr, "Error: --ip-network-number applies to Network Port 1, which exists only with --port.\n");
-            return 1;
-        }
-        if (g_ipNetworkNumber != 0 && g_ipNetworkNumber == g_scNetworkNumber) {
-            fprintf(stderr, "Error: --ip-network-number and --sc-network-number must differ: two ports of one "
-                            "device are on two different BACnet networks.\n");
-            return 1;
-        }
-        // The connection limit may only be lowered: 1 to SC_MAX_HUB_CONNECTIONS_LIMIT.
-        // A larger value is refused (loudly: this is an example, see PRODUCT_CONTACT).
-        uint16_t requested = g_scMaxHubConnections;
-        if (!ParseUIntOption(argc, argv, "--sc-max-hub-connections", 1, 65535, &requested)) {
-            return 1;
-        }
-        if (requested > SC_MAX_HUB_CONNECTIONS_LIMIT) {
-            fprintf(stderr, "Error: --sc-max-hub-connections %u: this example accepts at most %u BACnet/SC "
-                            "devices, and the option can only lower that. " PRODUCT_CONTACT "\n",
-                    (unsigned)requested, (unsigned)SC_MAX_HUB_CONNECTIONS_LIMIT);
-            return 1;
-        }
-        g_scMaxHubConnections = requested;
-        g_scHubUri = ParseStringArg(argc, argv, "--sc-hub-uri");
-        g_scFailoverUri = ParseStringArg(argc, argv, "--sc-failover-uri");
-        if (HasFlag(argc, argv, "--sc-failover-uri") && g_scHubUri.empty()) {
-            fprintf(stderr, "Error: --sc-failover-uri needs --sc-hub-uri (the primary hub it takes over from).\n");
-            return 1;
-        }
-        for (const std::string* uri : {&g_scHubUri, &g_scFailoverUri}) {
-            if (!uri->empty() && uri->compare(0, 6, "wss://") != 0) {
-                fprintf(stderr, "Error: a hub URI must be a wss://host:port/path URI (BACnet/SC requires TLS), "
-                                "got \"%s\".\n", uri->c_str());
-                return 1;
-            }
+    // The hub's other settings: device name, network numbers, the connection
+    // limit, the rate limits and the hub connector. Every value is checked
+    // here, so a bad one stops the start instead of being silently ignored.
+    const std::string deviceName = ParseStringArg(argc, argv, "--device-name");
+    if (HasFlag(argc, argv, "--device-name")) {
+        g_deviceName = deviceName;
+        if (g_deviceName.empty() || g_deviceName.size() > MAX_DEVICE_NAME_BYTES || !IsValidUtf8(g_deviceName)) {
+            fprintf(stderr, "Error: --device-name must be 1 to %u bytes of UTF-8 text (got %u bytes%s).\n",
+                    (unsigned)MAX_DEVICE_NAME_BYTES, (unsigned)g_deviceName.size(),
+                    IsValidUtf8(g_deviceName) ? "" : ", not valid UTF-8");
+            return ParseResult::ExitError;
         }
     }
-
-    // The run limit, shortened for an automated test (see DEMO_RUN_LIMIT_SECONDS).
-    {
-        const std::string testLimit = EnvironmentVariable(TEST_RUN_LIMIT_VARIABLE);
-        if (!testLimit.empty()) {
-            char* end = NULL;
-            const unsigned long long seconds = strtoull(testLimit.c_str(), &end, 10);
-            if (end == testLimit.c_str() || *end != '\0' || seconds == 0 || seconds > DEMO_RUN_LIMIT_SECONDS) {
-                fprintf(stderr, "Error: %s (for testing only) expects 1 to %llu seconds, got \"%s\".\n",
-                        TEST_RUN_LIMIT_VARIABLE, (unsigned long long)DEMO_RUN_LIMIT_SECONDS, testLimit.c_str());
-                return 1;
-            }
-            g_runLimitSeconds = seconds;
+    if (!ParseUIntOption(argc, argv, "--ip-network-number", 1, 65534, &g_ipNetworkNumber) ||
+        !ParseUIntOption(argc, argv, "--sc-network-number", 1, 65534, &g_scNetworkNumber) ||
+        !ParseUIntOption(argc, argv, "--sc-rate-limit", 0, 65535, &g_scRateLimit) ||
+        !ParseUIntOption(argc, argv, "--sc-rate-limit-total", 0, 65535, &g_scRateLimitTotal)) {
+        return ParseResult::ExitError;
+    }
+    if (g_ipNetworkNumber != 0 && !g_bacnetIpEnabled) {
+        fprintf(stderr, "Error: --ip-network-number applies to Network Port 1, which exists only with --port.\n");
+        return ParseResult::ExitError;
+    }
+    if (g_ipNetworkNumber != 0 && g_ipNetworkNumber == g_scNetworkNumber) {
+        fprintf(stderr, "Error: --ip-network-number and --sc-network-number must differ: two ports of one "
+                        "device are on two different BACnet networks.\n");
+        return ParseResult::ExitError;
+    }
+    // The connection limit may only be lowered: 1 to SC_MAX_HUB_CONNECTIONS_LIMIT.
+    // A larger value is refused (loudly: this is an example, see PRODUCT_CONTACT).
+    uint16_t requested = g_scMaxHubConnections;
+    if (!ParseUIntOption(argc, argv, "--sc-max-hub-connections", 1, 65535, &requested)) {
+        return ParseResult::ExitError;
+    }
+    if (requested > SC_MAX_HUB_CONNECTIONS_LIMIT) {
+        fprintf(stderr, "Error: --sc-max-hub-connections %u: this example accepts at most %u BACnet/SC "
+                        "devices, and the option can only lower that. " PRODUCT_CONTACT "\n",
+                (unsigned)requested, (unsigned)SC_MAX_HUB_CONNECTIONS_LIMIT);
+        return ParseResult::ExitError;
+    }
+    g_scMaxHubConnections = requested;
+    g_scHubUri = ParseStringArg(argc, argv, "--sc-hub-uri");
+    g_scFailoverUri = ParseStringArg(argc, argv, "--sc-failover-uri");
+    if (HasFlag(argc, argv, "--sc-failover-uri") && g_scHubUri.empty()) {
+        fprintf(stderr, "Error: --sc-failover-uri needs --sc-hub-uri (the primary hub it takes over from).\n");
+        return ParseResult::ExitError;
+    }
+    for (const std::string* uri : {&g_scHubUri, &g_scFailoverUri}) {
+        if (!uri->empty() && uri->compare(0, 6, "wss://") != 0) {
+            fprintf(stderr, "Error: a hub URI must be a wss://host:port/path URI (BACnet/SC requires TLS), "
+                            "got \"%s\".\n", uri->c_str());
+            return ParseResult::ExitError;
         }
     }
+    return ParseResult::Run;
+}
 
-    // --- The hub's own certificate (--import-cari) ------------------------------
-    // A one-shot tool mode: do it, then exit without starting the device. The
-    // hub never signs certificates; a Certificate Authority does. See cert_tool.h.
-    {
-        const std::string importFile = ParseStringArg(argc, argv, "--import-cari");
-        if (!importFile.empty()) {
-            return CertTool::ImportCariResponse(g_scCertDir, g_deviceInstance, importFile) ? 0 : 1;
-        }
+// The run limit, shortened for an automated test (see DEMO_RUN_LIMIT_SECONDS).
+// False (after printing why) if the environment variable holds a bad value.
+static bool ReadTestRunLimit() {
+    const std::string testLimit = EnvironmentVariable(TEST_RUN_LIMIT_VARIABLE);
+    if (testLimit.empty()) {
+        return true;
     }
+    char* end = NULL;
+    const unsigned long long seconds = strtoull(testLimit.c_str(), &end, 10);
+    if (end == testLimit.c_str() || *end != '\0' || seconds == 0 || seconds > DEMO_RUN_LIMIT_SECONDS) {
+        fprintf(stderr, "Error: %s (for testing only) expects 1 to %llu seconds, got \"%s\".\n",
+                TEST_RUN_LIMIT_VARIABLE, (unsigned long long)DEMO_RUN_LIMIT_SECONDS, testLimit.c_str());
+        return false;
+    }
+    g_runLimitSeconds = seconds;
+    return true;
+}
 
-    // --- The log file -----------------------------------------------------------
-    // From here on, everything written to the console - this example's lines,
-    // the CAS BACnet Stack's and libwebsockets' - is copied to
-    // logs/B-SCHUB.log in the folder the example runs in, emptied at each
-    // start-up, so it can be sent to support. See log_file.h. Started only
-    // now, after --help, --import-cari and every option check, so none of
-    // those empties the log of a hub already running in this folder. If the
-    // file can't be made (or another hub here is using it), the example still
-    // runs and logs to the console only.
+// -----------------------------------------------------------------------------
+// 9. Device setup: the steps main() runs, one function each
+// -----------------------------------------------------------------------------
+
+// The log file and the start-up lines. From here on, everything written to
+// the console - this example's lines, the CAS BACnet Stack's and
+// libwebsockets' - is copied to logs/B-SCHUB.log in the folder the example
+// runs in, emptied at each start-up, so it can be sent to support. See
+// log_file.h. main() calls this only after --help, --import-cari and every
+// option check, so none of those empties the log of a hub already running in
+// this folder. If the file can't be made (or another hub here is using it),
+// the example still runs and logs to the console only.
+static void StartLogAndShowBanner() {
     std::string logFilePath;
     const bool logging = LogFile::Start(LogFile::LOG_FOLDER, LogFile::LOG_FILE_NAME, &logFilePath);
 
@@ -2073,28 +2047,35 @@ int main(int argc, char** argv) {
 
     // Route libwebsockets' own internal logging through this app's log
     // facility, before ANY lws_context is created (the first one is
-    // g_scTransport's, further down) - see LwsLogCallback's own comment above.
+    // g_scTransport's, in ConfigureScTransport()) - see LwsLogCallback (section 7).
     lws_set_log_level(LLL_ERR | LLL_WARN | LLL_NOTICE, &LwsLogCallback);
+}
 
-    // --- Bind the BACnet/IP socket (only with --port) ---------------------------
-    // Owned by g_scRouter (sc_transport/ScTransportRouter.h), NOT
-    // CASExampleHelper::SetupUDP() - the router's own ReceiveMessageForPort/
-    // SendMessageForPort callbacks (registered below) must be able to reach
-    // this socket directly to dispatch between it and BACnet/SC. Without --port
-    // no socket is opened at all and the router only ever answers for
-    // Network Port 2.
-    if (g_bacnetIpEnabled) {
-        if (!g_scRouter.Start(g_bacnetIpUdpPort)) {
-            return 1;
-        }
-        if (!CASExampleHelper::GetLocalIPv4(g_ipAddress, g_ipSubnetMask)) {
-            CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning,
-                                  "could not read a local IPv4 address; Network Port IP_Address "
-                                  "will report 0.0.0.0.");
-        }
+// The BACnet/IP socket, only with --port. Owned by g_scRouter
+// (sc_transport/ScTransportRouter.h), NOT CASExampleHelper::SetupUDP() - the
+// router's own ReceiveMessageForPort/SendMessageForPort callbacks (registered
+// in RegisterCallbacks()) must be able to reach this socket directly to
+// dispatch between it and BACnet/SC. Without --port no socket is opened at all
+// and the router only ever answers for Network Port 2.
+static bool OpenBacnetIpPort() {
+    if (!g_bacnetIpEnabled) {
+        return true;
     }
+    if (!g_scRouter.Start(g_bacnetIpUdpPort)) {
+        return false;
+    }
+    if (!CASExampleHelper::GetLocalIPv4(g_ipAddress, g_ipSubnetMask)) {
+        CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning,
+                              "could not read a local IPv4 address; Network Port IP_Address "
+                              "will report 0.0.0.0.");
+    }
+    return true;
+}
 
-    // --- Configure the BACnet/SC transport -------------------------------------
+// The BACnet/SC transport: the certificate files, the hub's certificate
+// request and the TLS settings ScTransport listens with.
+// https://bacnetstack.com/documentation/data-links/bacnet-sc/transport-callbacks/
+static void ConfigureScTransport() {
     // Build the accept URI from --sc-port now that the command line has been
     // parsed. "0.0.0.0" = bind every interface (ScTransport::StartListening's
     // contract).
@@ -2107,66 +2088,67 @@ int main(int argc, char** argv) {
     if (!g_certPaths.note.empty()) {
         CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning, "certificates: %s", g_certPaths.note.c_str());
     }
-    {
-        // A password-protected private key: ask for its password ONCE, here,
-        // before anything loads the key (CertStore just below, the certificate
-        // check, the listener). See sc_transport/KeyPassword.h.
-        std::string keyPasswordMessage;
-        if (!CASSc::KeyPassword::Prepare(g_certPaths.privateKey, &keyPasswordMessage)) {
-            CASExampleHelper::Log(CASExampleHelper::LogLevel::Error, "certificates: %s", keyPasswordMessage.c_str());
-        }
 
-        // CertStore owns the 4 certificate File objects' contents (section 2d-ii).
-        CertStore::Layout layout;
-        const uint32_t certInstances[4] = {FILE_OPERATIONAL_CERT_INSTANCE, FILE_CSR_INSTANCE,
-                                           FILE_ISSUER_CERT_1_INSTANCE, FILE_ISSUER_CERT_2_INSTANCE};
-        for (const uint32_t instance : certInstances) {
-            layout.paths[instance] = ScCertFilePath(instance);
-        }
-        layout.readFallbackInstances[FILE_ISSUER_CERT_2_INSTANCE] = FILE_ISSUER_CERT_1_INSTANCE;
-        layout.operationalInstance = FILE_OPERATIONAL_CERT_INSTANCE;
-        layout.issuerInstances = {FILE_ISSUER_CERT_1_INSTANCE, FILE_ISSUER_CERT_2_INSTANCE};
-        layout.privateKeyPath = g_certPaths.privateKey;
-        layout.pendingPrivateKeyPath = g_certPaths.pendingPrivateKey;
-        layout.csrInstance = FILE_CSR_INSTANCE;
-        CertStore::SetLayout(layout);
-        std::string reconcileMessage;
-        if (!CertStore::ReconcilePendingKey(&reconcileMessage)) {
-            CASExampleHelper::Log(CASExampleHelper::LogLevel::Error, "certificates: %s", reconcileMessage.c_str());
-        } else if (!reconcileMessage.empty()) {
-            CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning, "certificates: %s", reconcileMessage.c_str());
-        }
-
-        // The hub's CARI certificate request (hub-cari-request.zip), for a
-        // Certificate Authority: made now if it doesn't exist, never
-        // overwritten. A hub with no key at all also gets a new key and CSR;
-        // an existing private key is never replaced. See cert_tool.h.
-        std::string requestMessage;
-        const CertTool::RequestResult request =
-            CertTool::EnsureHubRequest(g_scCertDir, g_deviceInstance, g_deviceName, LanHubUri(), &requestMessage);
-        const bool requestOk =
-            request == CertTool::RequestResult::Created || request == CertTool::RequestResult::AlreadyExists;
-        CASExampleHelper::Log(requestOk ? CASExampleHelper::LogLevel::Info : CASExampleHelper::LogLevel::Warning,
-                              "certificate request: %s", requestMessage.c_str());
-
-        // TLS trusts every issuer in both slots. With no certificates yet, fall
-        // back to slot 1's path so the "certificates missing" message names it.
-        CASSc::ScTlsFiles tls;
-        g_scTrustedIssuersPath = g_certPaths.trustedIssuers;
-        std::string bundleReason;
-        tls.caCertPath = CertStore::WriteTrustedIssuerBundle(g_scTrustedIssuersPath, &bundleReason)
-                             ? g_scTrustedIssuersPath : ScCertFilePath(FILE_ISSUER_CERT_1_INSTANCE);
-        tls.certPath = g_certPaths.operationalCertificate;
-        tls.keyPath = g_certPaths.privateKey;
-        // Optional certificate revocation list - see ScTlsFiles::crlPath.
-        tls.crlPath = g_scCrlPath = g_certPaths.revocationList;
-        g_scTransport.Configure(tls, "hub.bsc.bacnet.org"); // sc_transport/README.md fact 1 - NOT "hub.bacnet.org"
-        // Bound how fast the listener accepts new connection attempts, per
-        // source address and in total - see g_scRateLimit.
-        g_scTransport.SetConnectionRateLimits(g_scRateLimit, g_scRateLimitTotal);
+    // A password-protected private key: ask for its password ONCE, here,
+    // before anything loads the key (CertStore just below, the certificate
+    // check, the listener). See sc_transport/KeyPassword.h.
+    std::string keyPasswordMessage;
+    if (!CASSc::KeyPassword::Prepare(g_certPaths.privateKey, &keyPasswordMessage)) {
+        CASExampleHelper::Log(CASExampleHelper::LogLevel::Error, "certificates: %s", keyPasswordMessage.c_str());
     }
 
-    // --- Register callbacks ---------------------------------------------------
+    // CertStore owns the 4 certificate File objects' contents (section 6).
+    CertStore::Layout layout;
+    const uint32_t certInstances[4] = {FILE_OPERATIONAL_CERT_INSTANCE, FILE_CSR_INSTANCE,
+                                       FILE_ISSUER_CERT_1_INSTANCE, FILE_ISSUER_CERT_2_INSTANCE};
+    for (const uint32_t instance : certInstances) {
+        layout.paths[instance] = ScCertFilePath(instance);
+    }
+    layout.readFallbackInstances[FILE_ISSUER_CERT_2_INSTANCE] = FILE_ISSUER_CERT_1_INSTANCE;
+    layout.operationalInstance = FILE_OPERATIONAL_CERT_INSTANCE;
+    layout.issuerInstances = {FILE_ISSUER_CERT_1_INSTANCE, FILE_ISSUER_CERT_2_INSTANCE};
+    layout.privateKeyPath = g_certPaths.privateKey;
+    layout.pendingPrivateKeyPath = g_certPaths.pendingPrivateKey;
+    layout.csrInstance = FILE_CSR_INSTANCE;
+    CertStore::SetLayout(layout);
+    std::string reconcileMessage;
+    if (!CertStore::ReconcilePendingKey(&reconcileMessage)) {
+        CASExampleHelper::Log(CASExampleHelper::LogLevel::Error, "certificates: %s", reconcileMessage.c_str());
+    } else if (!reconcileMessage.empty()) {
+        CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning, "certificates: %s", reconcileMessage.c_str());
+    }
+
+    // The hub's CARI certificate request (hub-cari-request.zip), for a
+    // Certificate Authority: made now if it doesn't exist, never
+    // overwritten. A hub with no key at all also gets a new key and CSR;
+    // an existing private key is never replaced. See cert_tool.h.
+    std::string requestMessage;
+    const CertTool::RequestResult request =
+        CertTool::EnsureHubRequest(g_scCertDir, g_deviceInstance, g_deviceName, LanHubUri(), &requestMessage);
+    const bool requestOk =
+        request == CertTool::RequestResult::Created || request == CertTool::RequestResult::AlreadyExists;
+    CASExampleHelper::Log(requestOk ? CASExampleHelper::LogLevel::Info : CASExampleHelper::LogLevel::Warning,
+                          "certificate request: %s", requestMessage.c_str());
+
+    // TLS trusts every issuer in both slots. With no certificates yet, fall
+    // back to slot 1's path so the "certificates missing" message names it.
+    CASSc::ScTlsFiles tls;
+    g_scTrustedIssuersPath = g_certPaths.trustedIssuers;
+    std::string bundleReason;
+    tls.caCertPath = CertStore::WriteTrustedIssuerBundle(g_scTrustedIssuersPath, &bundleReason)
+                         ? g_scTrustedIssuersPath : ScCertFilePath(FILE_ISSUER_CERT_1_INSTANCE);
+    tls.certPath = g_certPaths.operationalCertificate;
+    tls.keyPath = g_certPaths.privateKey;
+    // Optional certificate revocation list - see ScTlsFiles::crlPath.
+    tls.crlPath = g_scCrlPath = g_certPaths.revocationList;
+    g_scTransport.Configure(tls, "hub.bsc.bacnet.org"); // sc_transport/README.md fact 1 - NOT "hub.bacnet.org"
+    // Bound how fast the listener accepts new connection attempts, per
+    // source address and in total - see g_scRateLimit.
+    g_scTransport.SetConnectionRateLimits(g_scRateLimit, g_scRateLimitTotal);
+}
+
+// Every callback the stack calls into this example.
+static void RegisterCallbacks() {
     // RegisterCommonCallbacks() FIRST (it also supplies GetSystemTime), then
     // g_scRouter.RegisterCallbacks() to REPLACE the Receive/SendMessageForPort
     // pointers with the router's own dispatching versions - the stack keeps
@@ -2174,6 +2156,8 @@ int main(int argc, char** argv) {
     // (see ScTransportRouter.h's class-header comment).
     CASExampleHelper::RegisterCommonCallbacks();
     g_scRouter.RegisterCallbacks();
+    // The property callbacks are specific to this example (section 2).
+    // https://bacnetstack.com/documentation/api-reference/property-callbacks/
     BACnetStack_RegisterCallbackGetPropertyReal(GetPropertyReal);
     BACnetStack_RegisterCallbackGetPropertyEnumerated(GetPropertyEnumerated);
     BACnetStack_RegisterCallbackGetPropertyUnsignedInteger(GetPropertyUnsignedInteger);
@@ -2185,17 +2169,17 @@ int main(int argc, char** argv) {
     // TimeSynchronization (DM-TS-B): the clock the stack reads, and the one it sets.
     BACnetStack_RegisterCallbackGetSystemTime(GetClock);
     BACnetStack_RegisterCallbackSetSystemTime(SetSystemTime);
-    // DeviceCommunicationControl (DM-DCC-B).
+    // DeviceCommunicationControl (DM-DCC-B) - section 3.
     BACnetStack_RegisterCallbackDeviceCommunicationControl(DeviceCommunicationControl);
-    // BACnet/SC transport callbacks (NM-SCH-B) - see section 2c above.
+    // BACnet/SC transport callbacks (NM-SCH-B) - section 4.
     BACnetStack_RegisterCallbackInitiateWebsocket(CallbackInitiateWebsocket);
     BACnetStack_RegisterCallbackDisconnectWebsocket(CallbackDisconnectWebsocket);
     BACnetStack_RegisterCallbackSCStartListening(CallbackSCStartListening);
     BACnetStack_RegisterCallbackSCStopListening(CallbackSCStopListening);
     BACnetStack_RegisterCallbackBACnetSCStateChange(CallbackBACnetSCStateChange);
-    // AtomicReadFile for the 4 certificate File objects - see section 2d.
+    // AtomicReadFile for the 4 certificate File objects - section 5.
     BACnetStack_RegisterCallbackReadFile(CallbackReadFile);
-    // Certificate writes over BACnet (clause 19.8.3) - see section 2d-ii.
+    // Certificate writes over BACnet (clause 19.8.3) - section 6.
     BACnetStack_RegisterCallbackWriteFile(CallbackWriteFile);
     BACnetStack_RegisterCallbackSetPropertyUnsignedInteger(SetPropertyUnsignedInteger);
     BACnetStack_RegisterCallbackSetPropertyBool(SetPropertyBool);
@@ -2203,43 +2187,41 @@ int main(int argc, char** argv) {
     BACnetStack_RegisterCallbackGetPropertySignedInteger(GetPropertySignedInteger);
     BACnetStack_RegisterCallbackSetPropertySignedInteger(SetPropertySignedInteger);
     BACnetStack_RegisterCallbackReinitializeDevice(ReinitializeDevice);
-    // Network Port Command DISCARD_CHANGES / GENERATE_CSR_FILE - see 2d-ii.
+    // Network Port Command DISCARD_CHANGES / GENERATE_CSR_FILE - section 6.
     BACnetStack_RegisterCallbackNetworkPortCommand(NetworkPortCommand);
+}
 
-    // --- Create the device --------------------------------------------------
-    if (!BACnetStack_AddDevice(g_deviceInstance)) {
-        printf("Error: Failed to add the Device %u.\n", g_deviceInstance);
-        return 1;
-    }
-
-    // Enable the services this B-SCHUB profile requires: ReadProperty (DS-RP-B),
-    // ReadPropertyMultiple (DS-RPM-B), and DeviceCommunicationControl (DM-DCC-B).
-    // WriteProperty, AtomicWriteFile and ReinitializeDevice are enabled further
-    // down, only for the BACnet/SC certificate procedures (section 2d-ii). No
-    // SubscribeCOV or alarm/event service - a BACnet/SC Hub does not need them.
+// The services this device executes. The B-SCHUB profile requires
+// ReadProperty (DS-RP-B), Who-Is (DM-DDB-B) and Who-Has (DM-DOB-B). Beyond the
+// profile, this example also executes ReadPropertyMultiple (DS-RPM-B),
+// DeviceCommunicationControl (DM-DCC-B), TimeSynchronization (DM-TS-B) and
+// UTCTimeSynchronization (DM-UTC-B), and the file and write services the
+// BACnet/SC certificate procedures use (section 6). No SubscribeCOV or
+// alarm/event service - a BACnet/SC hub does not need them.
+static bool EnableServices() {
     if (!BACnetStack_SetServiceEnabled(g_deviceInstance, SERVICE_READ_PROPERTY, true)) {
         printf("Error: Failed to enable the ReadProperty service.\n");
-        return 1;
+        return false;
     }
     // ReadPropertyMultiple (DS-RPM-B) - reuses the SAME per-property Get
-    // callbacks already registered above for ReadProperty (the stack resolves
-    // each requested property through the identical path it uses for a
+    // callbacks already registered for ReadProperty (the stack resolves each
+    // requested property through the identical path it uses for a
     // single-property ReadProperty). No additional callback is needed for RPM.
     if (!BACnetStack_SetServiceEnabled(g_deviceInstance, SERVICE_READ_PROPERTY_MULTIPLE, true)) {
         printf("Error: Failed to enable the ReadPropertyMultiple service.\n");
-        return 1;
+        return false;
     }
     if (!BACnetStack_SetServiceEnabled(g_deviceInstance, SERVICE_DEVICE_COMMUNICATION_CONTROL, true)) {
         printf("Error: Failed to enable the DeviceCommunicationControl service.\n");
-        return 1;
+        return false;
     }
     // AtomicReadFile - required for the 4 certificate File objects to actually
-    // answer reads; see SERVICE_ATOMIC_READ_FILE's own comment above.
+    // answer reads; see SERVICE_ATOMIC_READ_FILE's own comment in section 1.
     if (!BACnetStack_SetServiceEnabled(g_deviceInstance, SERVICE_ATOMIC_READ_FILE, true)) {
         printf("Error: Failed to enable the AtomicReadFile service.\n");
-        return 1;
+        return false;
     }
-    // The BACnet/SC certificate procedures (clause 19.8.3, section 2d-ii):
+    // The BACnet/SC certificate procedures (clause 19.8.3, section 6):
     // WriteProperty (only a certificate File object's File_Size is writable),
     // AtomicWriteFile (into the operational/issuer certificate File objects) and
     // ReinitializeDevice (ACTIVATE_CHANGES / WARMSTART apply them).
@@ -2247,30 +2229,30 @@ int main(int argc, char** argv) {
         !BACnetStack_SetServiceEnabled(g_deviceInstance, SERVICE_ATOMIC_WRITE_FILE, true) ||
         !BACnetStack_SetServiceEnabled(g_deviceInstance, SERVICE_REINITIALIZE_DEVICE, true)) {
         printf("Error: Failed to enable the certificate-procedure services.\n");
-        return 1;
+        return false;
     }
 
     // TimeSynchronization (DM-TS-B). The stack then lists Local_Date and Local_Time
     // in the Device's Property_List; GetPropertyDate / GetPropertyTime answer them.
     if (!BACnetStack_SetServiceEnabled(g_deviceInstance, SERVICE_TIME_SYNCHRONIZATION, true)) {
         printf("Error: Failed to enable the TimeSynchronization service.\n");
-        return 1;
+        return false;
     }
 
     // UTCTimeSynchronization (DM-UTC-B). The stack then also lists UTC_Offset and
     // Daylight_Savings_Status in the Device's Property_List; both are served and
-    // writable (the clock above), and start from the host's time zone.
+    // writable (the clock in section 2), and start from the host's time zone.
     InitTimeZoneFromHost();
     if (!BACnetStack_SetServiceEnabled(g_deviceInstance, SERVICE_UTC_TIME_SYNCHRONIZATION, true)) {
         printf("Error: Failed to enable the UTCTimeSynchronization service.\n");
-        return 1;
+        return false;
     }
     if (!BACnetStack_SetPropertyWritable(g_deviceInstance, OBJECT_TYPE_DEVICE, g_deviceInstance,
                                          PROPERTY_IDENTIFIER_UTC_OFFSET, true) ||
         !BACnetStack_SetPropertyWritable(g_deviceInstance, OBJECT_TYPE_DEVICE, g_deviceInstance,
                                          PROPERTY_IDENTIFIER_DAYLIGHT_SAVINGS_STATUS, true)) {
         printf("Error: Failed to make UTC_Offset and Daylight_Savings_Status writable.\n");
-        return 1;
+        return false;
     }
     CASExampleHelper::Log(CASExampleHelper::LogLevel::Info,
                           "Time zone from the host: UTC_Offset %d min, Daylight_Savings_Status %s",
@@ -2285,16 +2267,23 @@ int main(int argc, char** argv) {
         !BACnetStack_SetServiceEnabled(g_deviceInstance, SERVICE_WHO_HAS, true) ||
         !BACnetStack_SetServiceEnabled(g_deviceInstance, SERVICE_I_HAVE, true)) {
         printf("Error: Failed to enable the discovery services (Who-Is/I-Am, Who-Has/I-Have).\n");
-        return 1;
+        return false;
     }
+    return true;
+}
 
-    // --- Add the example sensor object ----------------------------------------
+// The example sensor object, Analog Input 1 "Bronze".
+static bool AddAnalogInput() {
     if (!BACnetStack_AddObject(g_deviceInstance, OBJECT_TYPE_ANALOG_INPUT, ANALOG_INPUT_INSTANCE)) {
         printf("Error: Failed to add Analog Input %u (Bronze).\n", ANALOG_INPUT_INSTANCE);
-        return 1;
+        return false;
     }
+    return true;
+}
 
-    // --- Add Network Port 1 (BACnet/IP, "BACnet IP") - only with --port ----
+// Network Port 1 (BACnet/IP, "BACnet IP") - only with --port.
+// https://bacnetstack.com/documentation/data-links/bacnet-ip/network-port/
+static bool AddBacnetIpNetworkPort() {
     if (g_bacnetIpEnabled && !BACnetStack_AddNetworkPortObject(
             g_deviceInstance, NETWORK_PORT_INSTANCE,
             NETWORK_PORT_NETWORK_TYPE_IPV4,
@@ -2303,14 +2292,18 @@ int main(int argc, char** argv) {
             g_ipNetworkNumber != 0 ? NETWORK_NUMBER_QUALITY_CONFIGURED : NETWORK_NUMBER_QUALITY_UNKNOWN,
             NETWORK_PORT_REFERENCE_PORT_NONE)) {
         printf("Error: Failed to add Network Port 1 (BACnet IP).\n");
-        return 1;
+        return false;
     }
+    return true;
+}
 
-    // --- Add Network Port 2 (BACnet/SC, "BACnet SC") + configure the hub ---
-    // function (NM-SCH-B). A real SC node can connect to g_scHubAcceptUri once
-    // certificates exist under --sc-cert-dir. Network_Number 0 with quality
-    // "unknown" unless --sc-network-number is given: this device isn't a
-    // router, so it has no network number to report of its own.
+// Network Port 2 (BACnet/SC, "BACnet SC") and the hub function on it
+// (NM-SCH-B). A real SC node can connect to g_scHubAcceptUri once
+// certificates exist under --sc-cert-dir. Network_Number 0 with quality
+// "unknown" unless --sc-network-number is given: this device isn't a router,
+// so it has no network number to report of its own.
+// https://bacnetstack.com/documentation/api-reference/sc/
+static bool AddScNetworkPortAndHubFunction() {
     if (!BACnetStack_AddNetworkPortObject(
             g_deviceInstance, SC_NETWORK_PORT_INSTANCE,
             NETWORK_PORT_NETWORK_TYPE_SECURE_CONNECT,
@@ -2319,7 +2312,7 @@ int main(int argc, char** argv) {
             g_scNetworkNumber != 0 ? NETWORK_NUMBER_QUALITY_CONFIGURED : NETWORK_NUMBER_QUALITY_UNKNOWN,
             NETWORK_PORT_REFERENCE_PORT_NONE)) {
         printf("Error: Failed to add Network Port 2 (BACnet SC, BACnet/SC).\n");
-        return 1;
+        return false;
     }
 
     // The device-wide SC UUID. REQUIRED before any SC data link starts, and can
@@ -2327,7 +2320,7 @@ int main(int argc, char** argv) {
     // comment on BACnetStack_SetBACnetSCUuid.
     if (!BACnetStack_SetBACnetSCUuid(SC_DEVICE_UUID, sizeof(SC_DEVICE_UUID))) {
         printf("Error: Failed to set the BACnet/SC device UUID.\n");
-        return 1;
+        return false;
     }
 
     // Configure and enable the hub function on Network Port 2. At least one
@@ -2339,105 +2332,110 @@ int main(int argc, char** argv) {
         CASExampleHelper::Log(CASExampleHelper::LogLevel::Error,
                               "cannot start listening: failed to add the BACnet/SC hub accept URI %s.",
                               g_scHubAcceptUri.c_str());
-        return 1;
+        return false;
     }
     if (!BACnetStack_SetBACnetSCHubFunctionConfig(g_deviceInstance, SC_NETWORK_PORT_INSTANCE,
                                                   true, g_scMaxHubConnections)) {
         printf("Error: Failed to enable the BACnet/SC hub function.\n");
-        return 1;
+        return false;
     }
 
     // Interoperability relaxations - off by default (see g_scAcceptDeviceWithoutHello
     // and g_scAcceptHubWithoutHello). Device-wide: the stack applies the flags
     // to every BACnet/SC data link.
-    {
-        uint8_t compatibilityFlags = 0;
-        if (g_scAcceptHubWithoutHello) {
-            compatibilityFlags |= SC_COMPATIBILITY_ACCEPT_CONNECT_ACCEPT_WITHOUT_HELLO;
-            CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning,
-                "BACnet/SC compatibility: the hub connector accepts a Connect-Accept without the Hello "
-                "option (--sc-accept-hub-without-hello). This deviates from ANSI/ASHRAE 135 AB.2.2.");
-        }
-        if (g_scAcceptDeviceWithoutHello) {
-            compatibilityFlags |= SC_COMPATIBILITY_ACCEPT_CONNECT_REQUEST_WITHOUT_HELLO;
-            CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning,
-                "BACnet/SC compatibility: the hub accepts a device's Connect-Request without the Hello "
-                "option (--sc-accept-device-without-hello), e.g. from YABE. This deviates from ANSI/ASHRAE "
-                "135 AB.2.2.");
-        }
-        if (compatibilityFlags != 0 && !BACnetStack_SetBACnetSCCompatibilityFlags(compatibilityFlags)) {
-            printf("Error: Failed to set the BACnet/SC compatibility flags (0x%02x).\n", compatibilityFlags);
-            return 1;
-        }
+    uint8_t compatibilityFlags = 0;
+    if (g_scAcceptHubWithoutHello) {
+        compatibilityFlags |= SC_COMPATIBILITY_ACCEPT_CONNECT_ACCEPT_WITHOUT_HELLO;
+        CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning,
+            "BACnet/SC compatibility: the hub connector accepts a Connect-Accept without the Hello "
+            "option (--sc-accept-hub-without-hello). This deviates from ANSI/ASHRAE 135 AB.2.2.");
+    }
+    if (g_scAcceptDeviceWithoutHello) {
+        compatibilityFlags |= SC_COMPATIBILITY_ACCEPT_CONNECT_REQUEST_WITHOUT_HELLO;
+        CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning,
+            "BACnet/SC compatibility: the hub accepts a device's Connect-Request without the Hello "
+            "option (--sc-accept-device-without-hello), e.g. from YABE. This deviates from ANSI/ASHRAE "
+            "135 AB.2.2.");
+    }
+    if (compatibilityFlags != 0 && !BACnetStack_SetBACnetSCCompatibilityFlags(compatibilityFlags)) {
+        printf("Error: Failed to set the BACnet/SC compatibility flags (0x%02x).\n", compatibilityFlags);
+        return false;
+    }
+    return true;
+}
+
+// The hub CONNECTOR (initiator) role, only with --sc-hub-uri (see g_scHubUri):
+// the stack rejects an empty primary URI, and a hub does not need a connector
+// to answer the devices connected to it. It exists so this hub can ALSO dial
+// out to another hub (a real one, or a second instance of this example), with
+// an optional failover.
+// https://bacnetstack.com/documentation/data-links/bacnet-sc/operations/
+static bool ConfigureHubConnector() {
+    if (g_scHubUri.empty()) {
+        return true;
+    }
+    // The connector's VMAC is not derived by the stack for a hub-function-only
+    // port: Network Port 2's MAC_Address stays empty until a connector is
+    // configured, and BACnetStack_SetBACnetSCHubConnectorForNetworkPort takes
+    // the VMAC explicitly. Compute it the way BACnetStack_SetBACnetSCUuid's
+    // doc comment describes: the last 6 octets of the UUID, XORing the final
+    // octet with 0x01 if those 6 octets would otherwise be all-zero or all-FF
+    // (this is the SAME device/UUID dialing out, not a separate identity).
+    uint8_t vmac[6];
+    memcpy(vmac, SC_DEVICE_UUID + (sizeof(SC_DEVICE_UUID) - 6), 6);
+    bool allZero = true, allFF = true;
+    for (int i = 0; i < 6; ++i) {
+        if (vmac[i] != 0x00) allZero = false;
+        if (vmac[i] != 0xFF) allFF = false;
+    }
+    if (allZero || allFF) {
+        vmac[5] ^= 0x01;
     }
 
-    // --- Optionally ALSO configure the hub CONNECTOR (initiator) role -------
-    // Off unless --sc-hub-uri was given (see g_scHubUri): the stack rejects an
-    // empty primary URI, and a hub does not need a connector to answer the
-    // devices connected to it. It exists so this hub can ALSO dial out to
-    // another hub (a real one, or a second instance of this example), with an
-    // optional failover.
-    if (!g_scHubUri.empty()) {
-        // The connector's VMAC is not derived by the stack for a hub-function-only
-        // port: Network Port 2's MAC_Address stays empty until a connector is
-        // configured, and BACnetStack_SetBACnetSCHubConnectorForNetworkPort takes
-        // the VMAC explicitly. Compute it the way BACnetStack_SetBACnetSCUuid's
-        // doc comment describes: the last 6 octets of the UUID, XORing the final
-        // octet with 0x01 if those 6 octets would otherwise be all-zero or all-FF
-        // (this is the SAME device/UUID dialing out, not a separate identity).
-        uint8_t vmac[6];
-        memcpy(vmac, SC_DEVICE_UUID + (sizeof(SC_DEVICE_UUID) - 6), 6);
-        bool allZero = true, allFF = true;
-        for (int i = 0; i < 6; ++i) {
-            if (vmac[i] != 0x00) allZero = false;
-            if (vmac[i] != 0xFF) allFF = false;
-        }
-        if (allZero || allFF) {
-            vmac[5] ^= 0x01;
-        }
-
-        if (!BACnetStack_SetBACnetSCHubConnectorForNetworkPort(
-                g_deviceInstance, SC_NETWORK_PORT_INSTANCE, vmac, sizeof(vmac),
-                g_scHubUri.c_str(), (uint16_t)g_scHubUri.size(),
-                g_scFailoverUri.c_str(), (uint16_t)g_scFailoverUri.size())) {
-            printf("Error: Failed to configure the BACnet/SC hub connector (--sc-hub-uri \"%s\").\n",
-                   g_scHubUri.c_str());
-            return 1;
-        }
-        printf("FYI: BACnet/SC hub CONNECTOR is CONFIGURED on Network Port %u, dialing primary hub %s%s%s.\n",
-               SC_NETWORK_PORT_INSTANCE, g_scHubUri.c_str(),
-               g_scFailoverUri.empty() ? "" : " (failover ", g_scFailoverUri.empty() ? "" : (g_scFailoverUri + ")").c_str());
+    if (!BACnetStack_SetBACnetSCHubConnectorForNetworkPort(
+            g_deviceInstance, SC_NETWORK_PORT_INSTANCE, vmac, sizeof(vmac),
+            g_scHubUri.c_str(), (uint16_t)g_scHubUri.size(),
+            g_scFailoverUri.c_str(), (uint16_t)g_scFailoverUri.size())) {
+        printf("Error: Failed to configure the BACnet/SC hub connector (--sc-hub-uri \"%s\").\n",
+               g_scHubUri.c_str());
+        return false;
     }
+    printf("FYI: BACnet/SC hub CONNECTOR is CONFIGURED on Network Port %u, dialing primary hub %s%s%s.\n",
+           SC_NETWORK_PORT_INSTANCE, g_scHubUri.c_str(),
+           g_scFailoverUri.empty() ? "" : " (failover ", g_scFailoverUri.empty() ? "" : (g_scFailoverUri + ")").c_str());
+    return true;
+}
 
-    // --- Add the 4 certificate/CSR File objects ----------------------------
-    // and bind them to Network Port 2's SC certificate properties. Content is
-    // served from --sc-cert-dir by CallbackReadFile (section 2d) - never the
-    // private key. The operational and issuer certificates are writable for the
-    // clause 19.8.3 certificate procedures (section 2d-ii); the Certificate
-    // Signing Request is read-only.
+// The 4 certificate/CSR File objects, bound to Network Port 2's SC
+// certificate properties. Content is served from --sc-cert-dir by
+// CallbackReadFile (section 5) - never the private key. The operational and
+// issuer certificates are writable for the clause 19.8.3 certificate
+// procedures (section 6); the Certificate Signing Request is read-only.
+// https://bacnetstack.com/documentation/data-links/bacnet-sc/certificates/
+static bool AddCertificateFileObjects() {
     if (!BACnetStack_AddFileObject(g_deviceInstance, FILE_OPERATIONAL_CERT_INSTANCE,
                                    /*isWritable*/ true, /*isConfigurationFile*/ false,
                                    FILE_ACCESS_METHOD_STREAM)) {
         printf("Error: Failed to add File %u (Operational Certificate).\n", FILE_OPERATIONAL_CERT_INSTANCE);
-        return 1;
+        return false;
     }
     if (!BACnetStack_AddFileObject(g_deviceInstance, FILE_CSR_INSTANCE,
                                    /*isWritable*/ false, /*isConfigurationFile*/ false,
                                    FILE_ACCESS_METHOD_STREAM)) {
         printf("Error: Failed to add File %u (Certificate Signing Request).\n", FILE_CSR_INSTANCE);
-        return 1;
+        return false;
     }
     if (!BACnetStack_AddFileObject(g_deviceInstance, FILE_ISSUER_CERT_1_INSTANCE,
                                    /*isWritable*/ true, /*isConfigurationFile*/ false,
                                    FILE_ACCESS_METHOD_STREAM)) {
         printf("Error: Failed to add File %u (Issuer Certificate Slot 1).\n", FILE_ISSUER_CERT_1_INSTANCE);
-        return 1;
+        return false;
     }
     if (!BACnetStack_AddFileObject(g_deviceInstance, FILE_ISSUER_CERT_2_INSTANCE,
                                    /*isWritable*/ true, /*isConfigurationFile*/ false,
                                    FILE_ACCESS_METHOD_STREAM)) {
         printf("Error: Failed to add File %u (Issuer Certificate Slot 2).\n", FILE_ISSUER_CERT_2_INSTANCE);
-        return 1;
+        return false;
     }
     // Archive is writable on every File object (cl. 12.13, W) - see SetPropertyBool.
     for (const uint32_t fileInstance : {FILE_OPERATIONAL_CERT_INSTANCE, FILE_CSR_INSTANCE,
@@ -2445,24 +2443,22 @@ int main(int argc, char** argv) {
         if (!BACnetStack_SetPropertyWritable(g_deviceInstance, OBJECT_TYPE_FILE, fileInstance,
                                              PROPERTY_IDENTIFIER_ARCHIVE, true)) {
             printf("Error: Failed to make Archive writable on File %u.\n", fileInstance);
-            return 1;
+            return false;
         }
     }
-    {
-        // Exactly 2 issuer slots - the stack requires this regardless of how many
-        // distinct CAs are in use. Slot 2 serves slot 1's certificate until a
-        // client writes its own (see ScCertFilePath).
-        const uint32_t issuerCertificateFileInstances[2] = {
-            FILE_ISSUER_CERT_1_INSTANCE, FILE_ISSUER_CERT_2_INSTANCE
-        };
-        if (!BACnetStack_SetBACnetSCCertificateFileObjects(
-                g_deviceInstance, SC_NETWORK_PORT_INSTANCE,
-                /*hasOperationalCertificateFile*/ true, FILE_OPERATIONAL_CERT_INSTANCE,
-                /*hasCertificateSigningRequestFile*/ true, FILE_CSR_INSTANCE,
-                issuerCertificateFileInstances, 2)) {
-            printf("Error: Failed to bind Network Port %u's SC certificate File objects.\n", SC_NETWORK_PORT_INSTANCE);
-            return 1;
-        }
+    // Exactly 2 issuer slots - the stack requires this regardless of how many
+    // distinct CAs are in use. Slot 2 serves slot 1's certificate until a
+    // client writes its own (see ScCertFilePath).
+    const uint32_t issuerCertificateFileInstances[2] = {
+        FILE_ISSUER_CERT_1_INSTANCE, FILE_ISSUER_CERT_2_INSTANCE
+    };
+    if (!BACnetStack_SetBACnetSCCertificateFileObjects(
+            g_deviceInstance, SC_NETWORK_PORT_INSTANCE,
+            /*hasOperationalCertificateFile*/ true, FILE_OPERATIONAL_CERT_INSTANCE,
+            /*hasCertificateSigningRequestFile*/ true, FILE_CSR_INSTANCE,
+            issuerCertificateFileInstances, 2)) {
+        printf("Error: Failed to bind Network Port %u's SC certificate File objects.\n", SC_NETWORK_PORT_INSTANCE);
+        return false;
     }
 
     // The configuration above is this hub's own start-up state, not a change a
@@ -2474,66 +2470,236 @@ int main(int argc, char** argv) {
     // 4194303 = every Network Port of the device.
     if (!BACnetStack_ActivateNetworkPortPendingChanges(g_deviceInstance, 4194303)) {
         printf("Error: Failed to activate the start-up Network Port configuration.\n");
-        return 1;
+        return false;
     }
+    return true;
+}
 
-    // --- Enable the OPTIONAL properties we choose to expose ------------------
-    // Description on every object (served by GetPropertyCharString from
-    // ObjectDescription()). An optional property needs SetPropertyEnabled, not
-    // just a callback branch: the stack checks it before calling the callback.
-    {
-        struct { uint16_t type; uint32_t instance; } objects[] = {
-            {OBJECT_TYPE_DEVICE, g_deviceInstance},
-            {OBJECT_TYPE_ANALOG_INPUT, ANALOG_INPUT_INSTANCE},
-            {OBJECT_TYPE_NETWORK_PORT, NETWORK_PORT_INSTANCE},
-            {OBJECT_TYPE_NETWORK_PORT, SC_NETWORK_PORT_INSTANCE},
-            {OBJECT_TYPE_FILE, FILE_OPERATIONAL_CERT_INSTANCE},
-            {OBJECT_TYPE_FILE, FILE_CSR_INSTANCE},
-            {OBJECT_TYPE_FILE, FILE_ISSUER_CERT_1_INSTANCE},
-            {OBJECT_TYPE_FILE, FILE_ISSUER_CERT_2_INSTANCE},
-        };
-        for (const auto& o : objects) {
-            if (o.type == OBJECT_TYPE_NETWORK_PORT && o.instance == NETWORK_PORT_INSTANCE && !g_bacnetIpEnabled) {
-                continue;  // Network Port 1 doesn't exist without --port
-            }
-            if (!BACnetStack_SetPropertyEnabled(g_deviceInstance, o.type, o.instance,
-                                                PROPERTY_IDENTIFIER_DESCRIPTION, true)) {
-                printf("Error: Failed to enable Description on object type %u instance %u.\n",
-                       (unsigned)o.type, o.instance);
-                return 1;
-            }
+// The OPTIONAL properties this example exposes: Description on every object
+// (served by GetPropertyCharString from ObjectDescription()). An optional
+// property needs SetPropertyEnabled, not just a callback branch: the stack
+// checks it before calling the callback.
+static bool EnableOptionalProperties() {
+    struct { uint16_t type; uint32_t instance; } objects[] = {
+        {OBJECT_TYPE_DEVICE, g_deviceInstance},
+        {OBJECT_TYPE_ANALOG_INPUT, ANALOG_INPUT_INSTANCE},
+        {OBJECT_TYPE_NETWORK_PORT, NETWORK_PORT_INSTANCE},
+        {OBJECT_TYPE_NETWORK_PORT, SC_NETWORK_PORT_INSTANCE},
+        {OBJECT_TYPE_FILE, FILE_OPERATIONAL_CERT_INSTANCE},
+        {OBJECT_TYPE_FILE, FILE_CSR_INSTANCE},
+        {OBJECT_TYPE_FILE, FILE_ISSUER_CERT_1_INSTANCE},
+        {OBJECT_TYPE_FILE, FILE_ISSUER_CERT_2_INSTANCE},
+    };
+    for (const auto& o : objects) {
+        if (o.type == OBJECT_TYPE_NETWORK_PORT && o.instance == NETWORK_PORT_INSTANCE && !g_bacnetIpEnabled) {
+            continue;  // Network Port 1 doesn't exist without --port
+        }
+        if (!BACnetStack_SetPropertyEnabled(g_deviceInstance, o.type, o.instance,
+                                            PROPERTY_IDENTIFIER_DESCRIPTION, true)) {
+            printf("Error: Failed to enable Description on object type %u instance %u.\n",
+                   (unsigned)o.type, o.instance);
+            return false;
         }
     }
+    return true;
+}
 
-    // Who-Is is answered automatically. With --port the spec also requires a
-    // device to announce itself on start-up, so broadcast an unsolicited I-Am
-    // now (to the local subnet broadcast - the BACnet/IP Network Port's own
-    // network). g_scRouter.SendIAm(), not CASExampleHelper::SendIAm() - the
-    // router owns Network Port 1's UDP socket directly. Without --port there is
-    // no BACnet/IP network to broadcast it on, and no BACnet/SC device is
-    // connected yet - devices find the hub with Who-Is once they connect.
+// Who-Is is answered automatically. With --port the spec also requires a
+// device to announce itself on start-up, so broadcast an unsolicited I-Am now
+// (to the local subnet broadcast - the BACnet/IP Network Port's own network).
+// g_scRouter.SendIAm(), not CASExampleHelper::SendIAm() - the router owns
+// Network Port 1's UDP socket directly. Without --port there is no BACnet/IP
+// network to broadcast it on, and no BACnet/SC device is connected yet -
+// devices find the hub with Who-Is once they connect.
+static void AnnounceDevice() {
     if (g_bacnetIpEnabled) {
         g_scRouter.SendIAm(g_deviceInstance);
     }
-
     printf("FYI: BACnet/SC hub function is CONFIGURED on Network Port %u (BACnet SC), accept URI %s, "
            "at most %u devices. Certificates: %s.\n",
            SC_NETWORK_PORT_INSTANCE, g_scHubAcceptUri.c_str(), (unsigned)g_scMaxHubConnections, g_scCertDir.c_str());
     printf("FYI: Device %u (\"%s\") ready. Vendor ID %u. Press 'h' for help.\n",
            g_deviceInstance, g_deviceName.c_str(), VENDOR_IDENTIFIER);
+}
+
+// THE RUN LIMIT (see DEMO_RUN_LIMIT_SECONDS): true, after saying why, once
+// the example has run for 24 hours.
+static bool RunLimitReached() {
+    if (std::chrono::steady_clock::now() - g_startTime < std::chrono::seconds(g_runLimitSeconds)) {
+        return false;
+    }
+    CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning, RUN_LIMIT_MESSAGE_FORMAT,
+                          FormatRunLimit(g_runLimitSeconds).c_str());
+    return true;
+}
+
+// THE CONNECTION LIMIT (see g_scMaxHubConnections): a device was refused
+// while the hub already had the most devices it accepts. The stack's refusal
+// itself is logged by the transport's audit trail; this says why, at most
+// once a minute.
+static void ReportConnectionLimit() {
+    static uint64_t refusalsSeen = 0;  // ScTransportMetrics::connectRequestsRefused already looked at
+    static std::chrono::steady_clock::time_point lastLimitMessage;
+    static bool limitMessageShown = false;
+    const CASSc::ScTransportMetrics metrics = g_scTransport.GetMetrics();
+    if (metrics.connectRequestsRefused > refusalsSeen) {
+        refusalsSeen = metrics.connectRequestsRefused;
+        const auto now = std::chrono::steady_clock::now();
+        if (metrics.acceptedPeerCount >= g_scMaxHubConnections &&
+            (!limitMessageShown || now - lastLimitMessage >= std::chrono::minutes(1))) {
+            limitMessageShown = true;
+            lastLimitMessage = now;
+            CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning, CONNECTION_LIMIT_MESSAGE_FORMAT,
+                                  (unsigned)g_scMaxHubConnections);
+        }
+    }
+}
+
+// Reloads BACnet/SC TLS when its files change.
+//
+// A new, changed or removed certificate revocation list (checked every 5
+// seconds): restarting the listener drops every device; each reconnects, and
+// one whose certificate is now revoked is refused - which is how an open
+// connection from a revoked device is closed.
+//
+// New certificates activated by ReinitializeDevice (section 6): the
+// trusted-issuer bundle is already refreshed. The stack restarts the SC port
+// by itself only when a File object REFERENCE changed, not the contents, so
+// this is what applies a content-only change. Devices reconnect under the new
+// certificates.
+static void ReloadTlsWhenCertificatesChange() {
+    static std::string crlFingerprint = FileFingerprint(g_scCrlPath);
+    static std::chrono::steady_clock::time_point lastCrlCheck = std::chrono::steady_clock::now();
+    if (std::chrono::steady_clock::now() - lastCrlCheck >= std::chrono::seconds(5)) {
+        lastCrlCheck = std::chrono::steady_clock::now();
+        const std::string fingerprint = FileFingerprint(g_scCrlPath);
+        if (fingerprint != crlFingerprint) {
+            crlFingerprint = fingerprint;
+            CASExampleHelper::Log(CASExampleHelper::LogLevel::Info,
+                "SC revocation: \"%s\" %s - reloading BACnet/SC TLS; devices reconnect, revoked ones are refused",
+                g_scCrlPath.c_str(), fingerprint.empty() ? "removed" : "changed");
+            g_scReloadCredentialsRequested = true;
+        }
+    }
+    if (g_scReloadCredentialsRequested) {
+        g_scReloadCredentialsRequested = false;
+        g_scTransport.ReloadCredentials();
+    }
+}
+
+// The console keys (h, q, up/down, m). False once the user quits.
+static bool HandleKey() {
+    switch (CASExampleHelper::PollKey()) {
+        case CASExampleHelper::KeyCommand::Help:
+            CASExampleHelper::PrintHelp(APP_NAME, APP_VERSION);
+            printf("  m     - show the BACnet/SC connection and traffic counters\n");
+            break;
+        case CASExampleHelper::KeyCommand::Quit:
+            return false;
+        case CASExampleHelper::KeyCommand::ArrowUp:
+            g_analogInput1Value += 1.1f;
+            printf("Analog Input 1 (Bronze) = %.1f C\n", g_analogInput1Value);
+            break;
+        case CASExampleHelper::KeyCommand::ArrowDown:
+            g_analogInput1Value -= 1.1f;
+            printf("Analog Input 1 (Bronze) = %.1f C\n", g_analogInput1Value);
+            break;
+        case CASExampleHelper::KeyCommand::Metrics:
+            PrintConnectionCounters();
+            break;
+        case CASExampleHelper::KeyCommand::None:
+        default:
+            break;
+    }
+    return true;
+}
+
+// -----------------------------------------------------------------------------
+// 10. main(): load the stack, create the device and its objects, then run it
+// -----------------------------------------------------------------------------
+
+int main(int argc, char** argv) {
+    // Show printf output immediately, even when stdout is piped to a file.
+    setvbuf(stdout, NULL, _IONBF, 0);
+
+    // --- Load the CAS BACnet Stack -------------------------------------------
+    if (!LoadBACnetFunctions()) {
+        fprintf(stderr, "Error: failed to load the CAS BACnet Stack: %s\n",
+                CASBACnetStackAdapter_LastError());
+        return 1;
+    }
+
+    // g_firmwareRevision (Device object property 44) - the STACK's version, not
+    // this example's own (that's Application_Software_Version/APP_VERSION).
+    // Must happen after LoadBACnetFunctions() (these getters ARE some of the
+    // functions it loads) and before the Device object is ever readable.
+    {
+        char buf[32];
+        snprintf(buf, sizeof(buf), "%u.%u.%u.%u",
+                 BACnetStack_GetAPIMajorVersion(), BACnetStack_GetAPIMinorVersion(),
+                 BACnetStack_GetAPIPatchVersion(), BACnetStack_GetAPIBuildVersion());
+        g_firmwareRevision = buf;
+    }
+
+    // --- Command line ---------------------------------------------------------
+    switch (ParseCommandLine(argc, argv)) {
+        case ParseResult::ExitSuccess: return 0;
+        case ParseResult::ExitError:   return 1;
+        case ParseResult::Run:         break;
+    }
+    if (!ReadTestRunLimit()) {
+        return 1;
+    }
+
+    // --- The hub's own certificate (--import-cari) ------------------------------
+    // A one-shot tool mode: do it, then exit without starting the device. The
+    // hub never signs certificates; a Certificate Authority does. See cert_tool.h.
+    const std::string importFile = ParseStringArg(argc, argv, "--import-cari");
+    if (!importFile.empty()) {
+        return CertTool::ImportCariResponse(g_scCertDir, g_deviceInstance, importFile) ? 0 : 1;
+    }
+
+    // --- The log file and the start-up lines -----------------------------------
+    StartLogAndShowBanner();
+
+    // --- Open the transports: BACnet/IP (only with --port) and BACnet/SC -------
+    if (!OpenBacnetIpPort()) {
+        return 1;
+    }
+    ConfigureScTransport();
+
+    // --- Register callbacks ---------------------------------------------------
+    RegisterCallbacks();
+
+    // --- Create the device and enable its services ---------------------------
+    if (!BACnetStack_AddDevice(g_deviceInstance)) {
+        printf("Error: Failed to add the Device %u.\n", g_deviceInstance);
+        return 1;
+    }
+    if (!EnableServices()) {
+        return 1;
+    }
+
+    // --- Add the objects, then configure them (section 9, in this order) ----
+    if (!AddAnalogInput() ||
+        !AddBacnetIpNetworkPort() ||
+        !AddScNetworkPortAndHubFunction() ||
+        !ConfigureHubConnector() ||
+        !AddCertificateFileObjects() ||
+        !EnableOptionalProperties()) {
+        return 1;
+    }
+
+    // --- Announce the device ------------------------------------------------
+    AnnounceDevice();
 
     // --- Run the stack ------------------------------------------------------
-    std::string crlFingerprint = FileFingerprint(g_scCrlPath);
-    std::chrono::steady_clock::time_point lastCrlCheck = std::chrono::steady_clock::now();
+    // BACnetStack_Tick() processes incoming messages and timers. Call it
+    // continuously, pump the BACnet/SC transport, and poll the keyboard.
+    // https://bacnetstack.com/documentation/using-the-stack/lifecycle/
     bool running = true;
-    uint64_t refusalsSeen = 0;  // ScTransportMetrics::connectRequestsRefused already looked at
-    std::chrono::steady_clock::time_point lastLimitMessage;
-    bool limitMessageShown = false;
     while (running) {
-        // THE RUN LIMIT (see DEMO_RUN_LIMIT_SECONDS): stop after 24 hours.
-        if (std::chrono::steady_clock::now() - g_startTime >= std::chrono::seconds(g_runLimitSeconds)) {
-            CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning, RUN_LIMIT_MESSAGE_FORMAT,
-                                  FormatRunLimit(g_runLimitSeconds).c_str());
+        if (RunLimitReached()) {
             break;
         }
 
@@ -2548,75 +2714,9 @@ int main(int argc, char** argv) {
         g_scTransport.Service();
         g_scRouter.DrainStatusEvents();
 
-        // THE CONNECTION LIMIT (see g_scMaxHubConnections): a device was
-        // refused while the hub already had the most devices it accepts. The
-        // stack's refusal itself is logged by the transport's audit trail;
-        // this says why, at most once a minute.
-        {
-            const CASSc::ScTransportMetrics metrics = g_scTransport.GetMetrics();
-            if (metrics.connectRequestsRefused > refusalsSeen) {
-                refusalsSeen = metrics.connectRequestsRefused;
-                const auto now = std::chrono::steady_clock::now();
-                if (metrics.acceptedPeerCount >= g_scMaxHubConnections &&
-                    (!limitMessageShown || now - lastLimitMessage >= std::chrono::minutes(1))) {
-                    limitMessageShown = true;
-                    lastLimitMessage = now;
-                    CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning, CONNECTION_LIMIT_MESSAGE_FORMAT,
-                                          (unsigned)g_scMaxHubConnections);
-                }
-            }
-        }
-
-        // A new, changed or removed certificate revocation list: reload TLS so
-        // it is used. Restarting the listener drops every device; each
-        // reconnects, and one whose certificate is now revoked is refused -
-        // which is how an open connection from a revoked device is closed.
-        if (std::chrono::steady_clock::now() - lastCrlCheck >= std::chrono::seconds(5)) {
-            lastCrlCheck = std::chrono::steady_clock::now();
-            const std::string fingerprint = FileFingerprint(g_scCrlPath);
-            if (fingerprint != crlFingerprint) {
-                crlFingerprint = fingerprint;
-                CASExampleHelper::Log(CASExampleHelper::LogLevel::Info,
-                    "SC revocation: \"%s\" %s - reloading BACnet/SC TLS; devices reconnect, revoked ones are refused",
-                    g_scCrlPath.c_str(), fingerprint.empty() ? "removed" : "changed");
-                g_scReloadCredentialsRequested = true;
-            }
-        }
-
-        // New certificates activated by ReinitializeDevice (section 2d-ii) or
-        // a CRL change: rebuild the TLS context so it loads the new files (the
-        // trusted-issuer bundle is already refreshed). The stack restarts the
-        // SC port by itself only when a File object REFERENCE changed, not the
-        // contents, so this is what applies a content-only change. Devices
-        // reconnect under the new certificates.
-        if (g_scReloadCredentialsRequested) {
-            g_scReloadCredentialsRequested = false;
-            g_scTransport.ReloadCredentials();
-        }
-
-        switch (CASExampleHelper::PollKey()) {
-            case CASExampleHelper::KeyCommand::Help:
-                CASExampleHelper::PrintHelp(APP_NAME, APP_VERSION);
-                printf("  m     - show the BACnet/SC connection and traffic counters\n");
-                break;
-            case CASExampleHelper::KeyCommand::Quit:
-                running = false;
-                break;
-            case CASExampleHelper::KeyCommand::ArrowUp:
-                g_analogInput1Value += 1.1f;
-                printf("Analog Input 1 (Bronze) = %.1f C\n", g_analogInput1Value);
-                break;
-            case CASExampleHelper::KeyCommand::ArrowDown:
-                g_analogInput1Value -= 1.1f;
-                printf("Analog Input 1 (Bronze) = %.1f C\n", g_analogInput1Value);
-                break;
-            case CASExampleHelper::KeyCommand::Metrics:
-                PrintConnectionCounters();
-                break;
-            case CASExampleHelper::KeyCommand::None:
-            default:
-                break;
-        }
+        ReportConnectionLimit();
+        ReloadTlsWhenCertificatesChange();
+        running = HandleKey();
 
 #if defined(_WIN32)
         Sleep(1); // 1 ms - be a good citizen, don't spin the CPU

@@ -282,7 +282,7 @@ async def v2_connect_request_without_hello(uri: str, cert_dir: Path, expect_acce
     By default the hub follows 135-2024 AB.2.2 strictly and
     answers with a BVLC-Result NAK carrying the stack's reason (which the hub
     also logs). With --expect-no-hello-accepted (hub started with
-    --sc-accept-device-without-hello, cas-bacnet-stack#3097 flag 0x02) it must
+    --sc-accept-device-without-hello, compatibility flag 0x02) it must
     answer with a Connect-Accept instead."""
     ctx = make_ssl_context(cert_dir, use_client_cert=True)
     vmac = bytes([0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x1F])

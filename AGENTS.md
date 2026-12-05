@@ -20,8 +20,9 @@ product. Keep it that way:
 - **Stops after 24 hours** (`DEMO_RUN_LIMIT_SECONDS`), fixed. Only a test may
   shorten it, with the environment variable `BSCHUB_TEST_RUN_LIMIT_SECONDS`
   (never a command-line option; it can't raise the limit).
-- **BACnet/SC only** - no BACnet/IP port, no UDP socket, no `--port`. The
-  device is reached through its hub function. The BACnet/SC Network Port stays
+- **BACnet/SC by default** - no BACnet/IP port and no UDP socket unless
+  `--port <n>` adds Network Port 1. The device is reached through its hub
+  function. The BACnet/SC Network Port stays
   instance 2 (the CARI tree's `port-2`).
 - **The product messages appear only at start-up and on limit errors**: the
   start-up banner (`STARTUP_BANNER_FORMAT`), the connection-limit warning
@@ -32,8 +33,7 @@ product. Keep it that way:
   every console line, emptied at each start-up. No rotation, no option, no
   other log file.
 - **No production conveniences**: no HTTP server, service mode, installers,
-  config file, hub connector, extra command-line options. They belong to the
-  product. Keep the command line small.
+  config file. Keep the command line small.
 - **The hub never signs certificates.** It makes only its own request at
   start-up (`hub-cari-request.zip`, never overwritten; a new key only when it
   has none - an existing key is never replaced), a new key and CSR on
@@ -46,7 +46,9 @@ product. Keep it that way:
 This repository is self-contained:
 
 - `main.cpp` - the example device: objects, BACnet/SC configuration, the
-  certificate procedures, the command line and the main loop.
+  certificate procedures, the command line and the main loop. Sections are
+  numbered 1..10 in file order; `main()` (section 10) calls one named set-up
+  function per step (section 9), as B-BC-CPP does - keep it a short checklist.
 - `common/` - the shared helper, vendored in-repo (a copy - see Conventions).
 - `sc_transport/` - the BACnet/SC WebSocket+TLS transport (`ScTransport`,
   libwebsockets + OpenSSL via vcpkg) and the stack&lt;-&gt;transport glue

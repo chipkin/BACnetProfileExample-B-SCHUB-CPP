@@ -22,11 +22,11 @@ full design rationale; this file is the summary.
 
 ## The facts that make this correct (not obvious from the stack's own docs)
 
-These are load-bearing details established by reading the stack's source,
-not its (partly wrong - see
-[cas-bacnet-stack#3094](https://github.com/chipkin/cas-bacnet-stack/issues/3094))
-manual. After a stack update, re-verify every one of these against
-`submodules/cas-bacnet-stack/source/`.
+These are the details the transport depends on. The stack's side of them is
+described in its BACnet/SC transport documentation,
+<https://bacnetstack.com/documentation/data-links/bacnet-sc/transport-callbacks/>,
+and the doc comments in `CASBACnetStackDLL.h`; after a stack update,
+re-check every one of these against them.
 
 1. **Subprotocol is `hub.bsc.bacnet.org`** (135-2024 AB.7.1) - not
    `hub.bacnet.org`, which some older code used and which is wrong. A request for any other subprotocol is refused
@@ -34,8 +34,8 @@ manual. After a stack update, re-verify every one of these against
    drop it without a response; `dc.bsc.bacnet.org` is closed with its
    own "not supported" reason.
 2. **Accepted inbound connections are identified by a connection string this
-   app mints**: `<configured accept URI>|client=<unique suffix>`
-   (`BACnetDataLinkSC.cpp`'s `DoesConfiguredUriMatch`). There is no
+   app mints**: `<configured accept URI>|client=<unique suffix>` (the stack
+   matches it to the accept URI by its prefix). There is no
    "client connected" API - the stack learns of a peer from its first frame
    (Connect-Request). Report the source address as that string, the
    destination as the bare accept URI; every later egress to that peer
@@ -43,11 +43,10 @@ manual. After a stack update, re-verify every one of these against
    out is a plain map lookup. Max 255 bytes, no `;` in it, never reuse a
    string across sockets.
 3. **The WebSocket status enum is `Connecting=1, Connected=2, Disconnected=3,
-   Error=4`** (`BACnetSCConstants.h`) - the stack's own SC manual disagrees
-   and is wrong (cas-bacnet-stack#3094).
+   Error=4`**, the stack's `BACnetSCWebsocketStatus` values.
 4. **`SendMessageForPort` must return exactly `messageLength`** on success, 0
-   if the socket is unknown/closed - not a boolean "did it work" flag
-   (cas-bacnet-stack#2226). The frame is queued, and each connection's queue
+   if the socket is unknown/closed - not a boolean "did it work" flag.
+   The frame is queued, and each connection's queue
    holds at most 64 frames (`kMaxTxQueueFrames`): a peer that stops reading
    is closed with 1008 and a log line, and `Send()` returns false.
 5. **Callbacks dispatch by `networkPortInstance`**, not `networkType`. Inbound

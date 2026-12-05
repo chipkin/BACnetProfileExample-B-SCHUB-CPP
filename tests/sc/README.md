@@ -322,7 +322,7 @@ python tests/sc/segmentation_test.py --sc-port 4443 --cert-dir certs
 
 ## `discovery_test.py` (every listed property reads as a value)
 
-The series' discovery Wire Test (B-SS-CPP `tests/discovery_test.py`), done over
+The series' discovery Wire Test, done over
 BACnet/SC because the hub has no BACnet/IP port unless started with `--port`: what a client such as
 Chipkin BACnet Explorer does when it discovers a device.
 

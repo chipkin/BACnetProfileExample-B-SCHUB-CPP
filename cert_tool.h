@@ -7,8 +7,9 @@
 // =============================================================================
 // The hub's OWN certificate, in the CARI format (ANSI/ASHRAE 135-2024 Annex
 // AA.2; see cari.h and cert_layout.h). The hub never signs certificates:
-// a Certificate Authority does (the Chipkin BACnet SC Certificate Authority,
-// BACnet International's BACCARI, or your own CARI-compatible CA).
+// a Certificate Authority does (the Chipkin BACnet SC Certificate Authority -
+// https://store.chipkin.com/contact-us - BACnet International's BACCARI, or
+// your own CARI-compatible CA).
 //
 //   at start-up             EnsureHubRequest(): if <cert-dir>/hub-cari-request.zip
 //                           (the hub's CARI request - its CSR only, never the
