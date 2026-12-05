@@ -64,6 +64,10 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Private stack issue links and numbers, internal stack file names and
   history notes are gone from the README, PICS, TUTORIAL, `sc_transport/`,
   `main.cpp` and `tests/sc/` (#16).
+- The device clock is common/'s (`CASExampleHelper::SetClockOffsetSeconds`,
+  `GetDeviceTime`), which common/ registers as the stack's system time, instead
+  of an offset and a GetSystemTime callback of the example's own. Nothing
+  changes on the wire.
 
 ### Security
 

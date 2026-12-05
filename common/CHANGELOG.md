@@ -33,6 +33,15 @@ and the folder adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `B76800`). On POSIX a full driver buffer is waited on with `poll` (up to a
   second) instead of spinning, and a real read error such as EIO (an adapter
   unplugged) is printed once. First used by B-BC-CPP.
+- **`SetClockOffsetSeconds` / `GetClockOffsetSeconds` / `GetDeviceTime`** - the
+  device clock. The stack's GetSystemTime callback is now the host clock plus
+  this offset, which an example's TimeSynchronization callback sets; the
+  examples kept their own offset, and the callback stayed on the host clock.
+  The stack measures a time sync as the callback's time after SetSystemTime
+  minus before, so a sync wrote no Trend Log / Event Log time-change record,
+  moved no COV subscription expiry, and later Trend Log records and event time
+  stamps stayed on the host's time while Local_Time read the synchronised one.
+  (Schedules and Calendars were right: they follow Local_Date / Local_Time.)
 
 An example compiles only the files it lists in its CMakeLists.txt, so the two
 new socket files cost nothing in an example that does not use them.

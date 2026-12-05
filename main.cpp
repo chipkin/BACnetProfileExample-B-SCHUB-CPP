@@ -632,7 +632,6 @@ bool GetPropertyUnsignedInteger(const uint32_t deviceInstance, const uint16_t ob
 }
 
 // The Device's clock state (DM-TS-B, DM-UTC-B) - see "The Device's clock" below.
-static time_t g_clockOffsetSeconds = 0;   // seconds the device clock is from the host clock (UTC)
 static int32_t g_utcOffsetMinutes = 0;    // UTC_Offset
 static bool g_daylightSavings = false;    // Daylight_Savings_Status
 
@@ -682,7 +681,7 @@ bool GetPropertyBool(const uint32_t deviceInstance, const uint16_t objectType,
 
 // The Device's clock (DM-TS-B and DM-UTC-B: the TimeSynchronization and
 // UTCTimeSynchronization services). The device keeps UTC - the host's clock plus
-// g_clockOffsetSeconds, the correction the last synchronization applied
+// common/'s clock offset, the correction the last synchronization applied
 // (SetSystemTime below) - and the time zone it is in:
 //
 //   UTC_Offset               g_utcOffsetMinutes: minutes between local STANDARD
@@ -702,7 +701,7 @@ bool GetPropertyBool(const uint32_t deviceInstance, const uint16_t objectType,
 // are beyond the B-SCHUB profile.)
 // https://bacnetstack.com/documentation/platforms/time/
 static CASBACnetTime GetClock() {
-    return (CASBACnetTime)(time(NULL) + g_clockOffsetSeconds);
+    return (CASBACnetTime)CASExampleHelper::GetDeviceTime();
 }
 
 // Calendar time <-> seconds, both in UTC (the "local" fields below are just a
@@ -729,7 +728,7 @@ static time_t LocalSecondsFromUtc(const time_t utcSeconds) {
 }
 
 static bool GetCurrentLocalTm(struct tm* out) {
-    return SecondsToCalendar(LocalSecondsFromUtc((time_t)GetClock()), out);
+    return SecondsToCalendar(LocalSecondsFromUtc(CASExampleHelper::GetDeviceTime()), out);
 }
 
 // Sets UTC_Offset and Daylight_Savings_Status from the host's time zone, once, at
@@ -802,11 +801,11 @@ bool SetSystemTime(const uint32_t deviceInstance, const uint8_t year, const uint
         return false;
     }
     const time_t requestedUtc = requestedLocal + (time_t)g_utcOffsetMinutes * 60 - (g_daylightSavings ? 3600 : 0);
-    g_clockOffsetSeconds = requestedUtc - time(NULL);
+    CASExampleHelper::SetClockOffsetSeconds((int64_t)(requestedUtc - time(NULL)));
     printf("SetSystemTime: local %04u-%02u-%02u %02u:%02u:%02u (UTC_Offset %d min, daylight saving %s; "
            "the device clock is now %lld s from the host clock)\n",
            1900u + year, month, day, hour, minute, second, (int)g_utcOffsetMinutes,
-           g_daylightSavings ? "on" : "off", (long long)g_clockOffsetSeconds);
+           g_daylightSavings ? "on" : "off", (long long)CASExampleHelper::GetClockOffsetSeconds());
     return true;
 }
 
@@ -2224,8 +2223,8 @@ static void RegisterCallbacks() {
     BACnetStack_RegisterCallbackGetPropertyOctetString(GetPropertyOctetString);
     BACnetStack_RegisterCallbackGetPropertyDate(GetPropertyDate);
     BACnetStack_RegisterCallbackGetPropertyTime(GetPropertyTime);
-    // TimeSynchronization (DM-TS-B): the clock the stack reads, and the one it sets.
-    BACnetStack_RegisterCallbackGetSystemTime(GetClock);
+    // TimeSynchronization (DM-TS-B): the clock it sets. The clock the stack reads
+    // is common/'s device clock, registered by RegisterCommonCallbacks().
     BACnetStack_RegisterCallbackSetSystemTime(SetSystemTime);
     // DeviceCommunicationControl (DM-DCC-B) - section 3.
     BACnetStack_RegisterCallbackDeviceCommunicationControl(DeviceCommunicationControl);

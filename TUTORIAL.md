@@ -346,7 +346,8 @@ stack lists them in `Property_List` as soon as the service is enabled and
 returns an error for them if you do not); and register `SetSystemTime`, which the
 stack calls after it has refused a request with an unspecified field or an
 impossible date. Here the clock is the host's plus an in-memory correction
-(`g_clockOffsetSeconds`), also given to the stack through `GetSystemTime`; a
+(common/'s `SetClockOffsetSeconds`), also given to the stack through
+`GetSystemTime`; a
 device with a real-time clock would set that clock. `tests/sc/time_sync_test.py`
 sends the service and reads the clock back.
 

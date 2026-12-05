@@ -33,6 +33,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <time.h>
 
 namespace CASExampleHelper {
 
@@ -129,6 +130,19 @@ const char* ParseDccPasswordArg(int argc, char** argv, const char* defaultPasswo
 // wire in PLAINTEXT, so it guards against accidents, not attackers. If you
 // need real protection, use BACnet/SC. Added common/ 3.7.0.
 bool PasswordMatches(const char* receivedPassword, uint32_t receivedLength, const char* requiredPassword);
+
+// --- The device clock --------------------------------------------------------
+// The clock common/ hands the stack (its GetSystemTime callback): the host's
+// clock plus an offset, 0 until something sets it. An example that executes
+// TimeSynchronization sets the offset in its SetSystemTime callback, and serves
+// Local_Date / Local_Time from GetDeviceTime(), so the two agree. The stack then
+// moves everything it times by this clock with the sync: Trend Log records and
+// their time-change record, event time stamps, COV subscription lifetimes.
+// (Schedules and Calendars follow Local_Date / Local_Time.) A real device would
+// set its real-time clock instead of keeping an offset. Added common/ 3.7.0.
+void SetClockOffsetSeconds(int64_t offsetSeconds);
+int64_t GetClockOffsetSeconds();
+time_t GetDeviceTime();
 
 // --- Networking ------------------------------------------------------------
 // Bind the UDP socket used by the CURRENT Network Port instance (the one last

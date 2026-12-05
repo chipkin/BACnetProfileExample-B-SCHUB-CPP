@@ -351,8 +351,16 @@ uint16_t HelperSendMessage(const uint8_t* message, const uint16_t messageLength,
 // epoch). It replaced time_t, whose width differs between platforms and build
 // settings - a 32-bit time_t on one side of the ABI and a 64-bit one on the
 // other silently corrupted every timestamp.
+//
+// It is the device clock: the host's clock plus g_clockOffsetSeconds, which an
+// example's TimeSynchronization callback sets (SetClockOffsetSeconds). The stack
+// measures a time sync as this clock after SetSystemTime minus before, and from
+// that moves COV subscription expiry and writes the Trend Log / Event Log
+// time-change record; so the callback must follow the sync.
+int64_t g_clockOffsetSeconds = 0;
+
 CASBACnetTime HelperGetSystemTime() {
-    return (CASBACnetTime)time(0);
+    return (CASBACnetTime)time(0) + g_clockOffsetSeconds;
 }
 
 // ---------------------------------------------------------------------------
@@ -2045,6 +2053,18 @@ bool PasswordMatches(const char* receivedPassword, const uint32_t receivedLength
         diff |= (unsigned)((unsigned char)receivedPassword[i] ^ (unsigned char)requiredPassword[i]);
     }
     return diff == 0;
+}
+
+void SetClockOffsetSeconds(const int64_t offsetSeconds) {
+    g_clockOffsetSeconds = offsetSeconds;
+}
+
+int64_t GetClockOffsetSeconds() {
+    return g_clockOffsetSeconds;
+}
+
+time_t GetDeviceTime() {
+    return (time_t)HelperGetSystemTime();
 }
 
 // Parse a whole-number argument value. Returns true only if the ENTIRE token is
