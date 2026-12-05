@@ -39,10 +39,10 @@ new socket files cost nothing in an example that does not use them.
 
 ### Changed
 
-- The `--help` text for `--dcc-password` now names both services it protects
-  (DeviceCommunicationControl and ReinitializeDevice) and says the password
-  crosses the wire in plaintext. Every example that executes either service
-  now reads `--dcc-password`.
+- The `--help` text for `--dcc-password` now names DeviceCommunicationControl
+  (and ReinitializeDevice, where the example executes it) and says the password
+  crosses the wire in plaintext.
+  Every example in the series now reads `--dcc-password`.
 
 ## [3.6.1] - unreleased
 

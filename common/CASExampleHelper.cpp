@@ -2000,9 +2000,10 @@ bool HandleHelpAndVersionArgs(const int argc, char** argv, const char* appName, 
             printf("                    BACnet device already on 47808 on this host.\n");
             if (showDccPasswordCliOption) {
                 printf("  --dcc-password <string>\n");
-                printf("                    The DeviceCommunicationControl and ReinitializeDevice\n");
-                printf("                    password. Default \"\" (no password required). The\n");
-                printf("                    password crosses the wire in plaintext.\n");
+                printf("                    The password DeviceCommunicationControl (and\n");
+                printf("                    ReinitializeDevice, where the example executes it)\n");
+                printf("                    requires. Default \"\" (no password required). It\n");
+                printf("                    crosses the wire in plaintext.\n");
             }
             printf("  --xml             Print every RX/TX BACnet message as an indented XML\n");
             printf("                    block instead of a one-line summary. Off by default -\n");
