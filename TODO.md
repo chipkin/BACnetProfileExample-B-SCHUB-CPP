@@ -23,7 +23,7 @@ Known gaps in this example. Each line says what is missing and why.
 
 ## Features
 
-- Longer names than 128 bytes, or non-ASCII names, in `--device-name`: on
+- Longer names than 128 bytes, or non-ASCII names, in `--deviceName`: on
   Windows the command line reaches the program in the system code page, so a
   name with accented letters is refused as not UTF-8. Use an ASCII name.
 - Not part of this example (not part of the B-SCHUB profile): an HTTP status

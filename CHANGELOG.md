@@ -6,8 +6,24 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`--dcc-password <string>`** (default "", no password required): the password
+  DeviceCommunicationControl and ReinitializeDevice require, checked with
+  `CASExampleHelper::PasswordMatches`; a wrong or missing one gets
+  password-failure. The start-up says when one is set; `--help` notes that a
+  command-line argument shows in process listings and shell history.
+- `tests/sc/dcc_test.py`: DeviceCommunicationControl and ReinitializeDevice with
+  `--dcc-password`, over BACnet/SC.
+
 ### Changed
 
+- **Option names follow the series** (as B-BC-CPP): `--device-name` is now
+  `--deviceName`, `--sc-hub-uri` is `--sc-hub` and `--sc-failover-uri` is
+  `--sc-failover-hub`. The old names still work in this release and print a
+  note; they will be removed in the next release. `--help` lists only the new
+  names; `hub_options_test.py` and `connector_test.py` check the old ones.
+- `common/` updated to 3.7.0 (shared password check, `--help` hook).
 - Updated to CAS BACnet Stack 6.x `83e04a2d` (6.1.2, 2026-12-02).
 - `cari.cpp` no longer has the unused `Validate`, `ListCsrs`, `WriteToDir` and `ReadFromDir` (and `IsValidName`, `CsrEntry`); it keeps only the zip reader and writer the hub uses (#11).
 - **README in the series order:** "What is the B-SCHUB profile?", the device,

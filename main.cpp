@@ -89,8 +89,8 @@
 // connect to it and it relays their traffic. A hub does not need to dial out
 // itself, so the hub CONNECTOR (RegisterCallbackInitiateWebsocket,
 // BACnetStack_SetBACnetSCHubConnectorForNetworkPort) is configured only when
-// --sc-hub-uri is given, to let this hub ALSO connect to another hub, with an
-// optional --sc-failover-uri.
+// --sc-hub is given, to let this hub ALSO connect to another hub, with an
+// optional --sc-failover-hub.
 //
 // By default there is NO BACnet/IP port: BACnet/SC is this device's only data
 // link, so it is reachable only over BACnet/SC. Every service - Who-Is/I-Am
@@ -180,14 +180,24 @@ static const uint32_t VENDOR_IDENTIFIER = 389;
 // internetwork. The device instance is configurable with --deviceID, so it is
 // easy to run two units with correct instances and still have BOTH announce the
 // same Object_Name - a spec violation. So the name is configurable too:
-// --device-name. DEVICE_NAME_DEFAULT is only what an unconfigured unit calls
+// --deviceName. DEVICE_NAME_DEFAULT is only what an unconfigured unit calls
 // itself.
 static const char* DEVICE_NAME_DEFAULT = "Chipkin Example B-SCHUB";
 static std::string g_deviceName = DEVICE_NAME_DEFAULT;
-// Longest --device-name accepted, in UTF-8 bytes. Object_Name has no fixed
+// Longest --deviceName accepted, in UTF-8 bytes. Object_Name has no fixed
 // limit in the standard, but the stack reads it into a 256-byte buffer and
 // fails one that fills it; 128 leaves plenty of room.
 static const size_t MAX_DEVICE_NAME_BYTES = 128;
+
+// DeviceCommunicationControl password. A management station may include a password
+// with a DeviceCommunicationControl (or ReinitializeDevice) request; the device
+// accepts the command only if it matches. Empty = accept any request (no password
+// required). The default is empty; `--dcc-password <string>` sets it at start-up
+// (ParseCommandLine, section 8). It crosses the wire in PLAINTEXT - a guard against
+// accidents, not a security boundary. In your product, set it from your own
+// configuration: a command-line argument shows in process listings and shell history.
+static const char* DEFAULT_DCC_PASSWORD = "";  // "" = no password required
+static const char* g_dccPassword = DEFAULT_DCC_PASSWORD;
 
 // Each Network Port's Network_Number (1..65534) - --ip-network-number (only
 // with --port) / --sc-network-number. 0 = not configured: the port reports 0
@@ -306,7 +316,7 @@ static uint16_t g_scRateLimitTotal = SC_RATE_LIMIT_TOTAL_DEFAULT;
 // AddScNetworkPortAndHubFunction() (section 9) ORs the chosen bits into
 // BACnetStack_SetBACnetSCCompatibilityFlags (device-wide):
 //   SC_COMPATIBILITY_ACCEPT_CONNECT_ACCEPT_WITHOUT_HELLO (0x01,
-//     --sc-accept-hub-without-hello): the hub CONNECTOR (--sc-hub-uri) accepts
+//     --sc-accept-hub-without-hello): the hub CONNECTOR (--sc-hub) accepts
 //     a Connect-Accept without Hello from the hub it dials.
 //   SC_COMPATIBILITY_ACCEPT_CONNECT_REQUEST_WITHOUT_HELLO (0x02,
 //     --sc-accept-device-without-hello): the hub FUNCTION accepts a device's
@@ -414,11 +424,11 @@ static CertLayout::HubCertPaths g_certPaths;
 // host - or an empty one - as "bind all", the same as a NULL lws iface).
 static std::string g_scHubAcceptUri;
 
-// The BACnet/SC hub CONNECTOR (initiator) role - OFF unless --sc-hub-uri is
+// The BACnet/SC hub CONNECTOR (initiator) role - OFF unless --sc-hub is
 // given: BACnetStack_SetBACnetSCHubConnectorForNetworkPort rejects an empty
 // primary URI, and a hub does not need a connector to answer the devices
 // connected to it. With it, this hub ALSO dials out to another hub, with an
-// optional failover (--sc-failover-uri).
+// optional failover (--sc-failover-hub).
 static std::string g_scHubUri;      // primary hub URI to dial; empty = connector role off
 static std::string g_scFailoverUri; // optional failover hub URI; empty = none configured
 
@@ -1112,11 +1122,10 @@ bool GetPropertyCharString(const uint32_t deviceInstance, const uint16_t objectT
 // or resume communicating - useful to quiet a noisy device during commissioning.
 // The CAS BACnet Stack runs the actual enable/disable state machine (and the
 // optional re-enable timer) for us; this callback's job is to decide whether to
-// accept the request and let the application know what was asked. This example
-// sets no password, so it accepts any request. A real device would check
-// `password` against its own secret and answer ERROR_CODE_PASSWORD_FAILURE when
-// it doesn't match - and note it crosses the wire in plaintext, so it is a guard
-// against accidents, not a security boundary.
+// accept the request and let the application know what was asked. It checks
+// `password` against --dcc-password (g_dccPassword, section 1; "" by default, so
+// any request is accepted) and answers ERROR_CODE_PASSWORD_FAILURE when it
+// doesn't match.
 //
 // NOTE (Protocol_Revision >= 20): the plain "disable" value (1) is DEPRECATED.
 // Even if this callback accepts it, the stack rejects the request with
@@ -1126,10 +1135,16 @@ bool DeviceCommunicationControl(const uint32_t deviceInstance, const uint8_t ena
                                 const char* password, const uint8_t passwordLength,
                                 const bool useTimeDuration, const uint16_t timeDuration,
                                 uint32_t* errorCode) {
-    (void)password;        // no password in this example - see above
-    (void)passwordLength;
     if (deviceInstance != g_deviceInstance) {
         *errorCode = ERROR_CODE_OPTIONAL_FUNCTIONALITY_NOT_SUPPORTED;
+        return false;
+    }
+    // On a mismatch, password-failure: the stack pairs that code with Error Class
+    // SECURITY (clause 16.1.1.3.1). The password crosses the wire in plaintext:
+    // a guard against accidents, not a security boundary.
+    if (!CASExampleHelper::PasswordMatches(password, passwordLength, g_dccPassword)) {
+        printf("DeviceCommunicationControl: REJECTED (password failure)\n");
+        *errorCode = ERROR_CODE_PASSWORD_FAILURE;
         return false;
     }
 
@@ -1160,7 +1175,7 @@ bool DeviceCommunicationControl(const uint32_t deviceInstance, const uint8_t ena
 
 // The stack asks us to OPEN an outbound WebSocket/TLS connection to a URI - the
 // hub CONNECTOR/initiator role. Forwards to ScTransport::Connect(); only
-// reached when --sc-hub-uri configured the connector role (see
+// reached when --sc-hub configured the connector role (see
 // ConfigureHubConnector() in section 9). The stack discards
 // this return value for the hub-connector path anyway; ScTransport::Connect()
 // still returns honestly (true only if the connection ATTEMPT actually started).
@@ -1374,15 +1389,18 @@ bool SetPropertyUnsignedInteger(const uint32_t deviceInstance, const uint16_t ob
 // writes. The stack calls this BEFORE it activates its own pending Network Port
 // changes, so refusing here (INVALID_CONFIGURATION_DATA) leaves everything as
 // it was - the hub never swaps in certificates it couldn't run on. The process
-// is not restarted: "warm start" here means "apply the pending changes". Like
-// DeviceCommunicationControl, this example sets no password - a real device
-// guards ReinitializeDevice with one.
+// is not restarted: "warm start" here means "apply the pending changes". It
+// takes the same password as DeviceCommunicationControl (--dcc-password).
 bool ReinitializeDevice(const uint32_t deviceInstance, const uint32_t reinitializedState,
                         const char* password, const uint32_t passwordLength, uint32_t* errorCode) {
-    (void)password;        // no password in this example - see DeviceCommunicationControl
-    (void)passwordLength;
     if (deviceInstance != g_deviceInstance) {
         *errorCode = ERROR_CODE_OPTIONAL_FUNCTIONALITY_NOT_SUPPORTED;
+        return false;
+    }
+    // The password crosses the wire in plaintext: a guard against accidents, not a security boundary.
+    if (!CASExampleHelper::PasswordMatches(password, passwordLength, g_dccPassword)) {
+        CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning, "ReinitializeDevice: REJECTED (password failure)");
+        *errorCode = ERROR_CODE_PASSWORD_FAILURE;
         return false;
     }
     if (reinitializedState != REINITIALIZE_STATE_ACTIVATE_CHANGES &&
@@ -1609,12 +1627,41 @@ static void WarnIfWindows10() {
 // Every option the example knows is listed here, so a typo or a value left off
 // is an error instead of being silently ignored.
 static const char* const kValueOptions[] = {
-    "--port", "--sc-port", "--sc-cert-dir", "--import-cari", "--deviceID", "--device-name",
-    "--ip-network-number", "--sc-network-number", "--sc-hub-uri", "--sc-failover-uri",
-    "--sc-max-hub-connections", "--sc-rate-limit", "--sc-rate-limit-total"};
+    "--port", "--sc-port", "--sc-cert-dir", "--import-cari", "--deviceID", "--deviceName",
+    "--ip-network-number", "--sc-network-number", "--sc-hub", "--sc-failover-hub",
+    "--sc-max-hub-connections", "--sc-rate-limit", "--sc-rate-limit-total", "--dcc-password"};
 // Switches that also take an optional on/off (see ParseSwitchArg).
 static const char* const kOnOffSwitches[] = {"--sc-accept-device-without-hello", "--sc-accept-hub-without-hello"};
 static const char* const kSwitches[] = {"--help", "-h", "/?", "--version"};
+
+// Old option names, kept working for one release: the series' names are
+// --deviceName, --sc-hub and --sc-failover-hub (as B-BC-CPP). The old names
+// will be removed in the next release; --help lists only the new ones.
+struct OldOptionName {
+    const char* oldName;
+    const char* newName;
+};
+static const OldOptionName kOldOptionNames[] = {{"--device-name", "--deviceName"},
+                                                {"--sc-hub-uri", "--sc-hub"},
+                                                {"--sc-failover-uri", "--sc-failover-hub"}};
+
+// Replaces each old option name in argv with its new name, so the rest of the
+// command-line code knows only the new names. Prints a note once per old name.
+static void UseNewOptionNames(const int argc, char** argv) {
+    for (const OldOptionName& names : kOldOptionNames) {
+        bool noted = false;
+        for (int i = 1; i < argc; ++i) {
+            if (strcmp(argv[i], names.oldName) == 0) {
+                argv[i] = const_cast<char*>(names.newName);  // only ever read, never written through
+                if (!noted) {
+                    printf("Note: %s is the old name of %s; it will be removed in the next release.\n",
+                           names.oldName, names.newName);
+                    noted = true;
+                }
+            }
+        }
+    }
+}
 
 static bool IsOneOf(const char* arg, const char* const* list, const size_t count) {
     for (size_t i = 0; i < count; ++i) {
@@ -1824,7 +1871,7 @@ static void PrintUsage() {
     printf("                      csr-hub.pem and cert1/issuer/iss-1.pem. Default \"./certs\"\n");
     printf("                      (the demo certificates that come with this example).\n");
     printf("  --deviceID <n>      Device instance, unique on the BACnet network. Default 389022.\n");
-    printf("  --device-name <name>\n");
+    printf("  --deviceName <name>\n");
     printf("                      The Device object's Object_Name, unique on the BACnet internetwork\n");
     printf("                      (1 to %u bytes of UTF-8). Default \"%s\".\n", (unsigned)MAX_DEVICE_NAME_BYTES,
            DEVICE_NAME_DEFAULT);
@@ -1845,12 +1892,17 @@ static void PrintUsage() {
     printf("                      New BACnet/SC connection attempts accepted per second from one\n");
     printf("                      address (default %u) and in total (default %u); 0 = no limit.\n",
            (unsigned)SC_RATE_LIMIT_PER_ADDRESS_DEFAULT, (unsigned)SC_RATE_LIMIT_TOTAL_DEFAULT);
-    printf("  --sc-hub-uri <wss://host:port/path>\n");
+    printf("  --sc-hub <wss://host:port/path>\n");
     printf("                      Also connect to another BACnet/SC hub (the hub connector): dial\n");
     printf("                      this primary hub, so this hub's devices reach that hub's network.\n");
-    printf("  --sc-failover-uri <wss://host:port/path>\n");
-    printf("                      The failover hub, used only if the primary hub (--sc-hub-uri)\n");
+    printf("  --sc-failover-hub <wss://host:port/path>\n");
+    printf("                      The failover hub, used only if the primary hub (--sc-hub)\n");
     printf("                      cannot be reached.\n");
+    printf("  --dcc-password <string>\n");
+    printf("                      The DeviceCommunicationControl and ReinitializeDevice password.\n");
+    printf("                      Default \"\" (no password required). It crosses the wire in\n");
+    printf("                      plaintext. A command-line argument shows in process listings\n");
+    printf("                      and shell history; a product reads it from its configuration.\n");
     printf("  --sc-accept-device-without-hello [on|off]\n");
     printf("                      Compatibility, off by default: accept a device whose\n");
     printf("                      Connect-Request omits the Hello option the standard requires\n");
@@ -1892,6 +1944,7 @@ enum class ParseResult { Run, ExitSuccess, ExitError };
 // print and exit, and a bad value is reported (and stops the start) here,
 // before the example opens a socket or touches a certificate.
 static ParseResult ParseCommandLine(const int argc, char** argv) {
+    UseNewOptionNames(argc, argv);
     if (!ValidateCommandLine(argc, argv)) {
         return ParseResult::ExitError;
     }
@@ -1915,6 +1968,7 @@ static ParseResult ParseCommandLine(const int argc, char** argv) {
         g_bacnetIpEnabled = true;
     }
     g_deviceInstance = CASExampleHelper::ParseDeviceIdArg(argc, argv, g_deviceInstance);
+    g_dccPassword = CASExampleHelper::ParseDccPasswordArg(argc, argv, DEFAULT_DCC_PASSWORD);
     if (HasFlag(argc, argv, "--sc-cert-dir")) {
         g_scCertDir = ParseStringArg(argc, argv, "--sc-cert-dir");
     }
@@ -1931,11 +1985,11 @@ static ParseResult ParseCommandLine(const int argc, char** argv) {
     // The hub's other settings: device name, network numbers, the connection
     // limit, the rate limits and the hub connector. Every value is checked
     // here, so a bad one stops the start instead of being silently ignored.
-    const std::string deviceName = ParseStringArg(argc, argv, "--device-name");
-    if (HasFlag(argc, argv, "--device-name")) {
+    const std::string deviceName = ParseStringArg(argc, argv, "--deviceName");
+    if (HasFlag(argc, argv, "--deviceName")) {
         g_deviceName = deviceName;
         if (g_deviceName.empty() || g_deviceName.size() > MAX_DEVICE_NAME_BYTES || !IsValidUtf8(g_deviceName)) {
-            fprintf(stderr, "Error: --device-name must be 1 to %u bytes of UTF-8 text (got %u bytes%s).\n",
+            fprintf(stderr, "Error: --deviceName must be 1 to %u bytes of UTF-8 text (got %u bytes%s).\n",
                     (unsigned)MAX_DEVICE_NAME_BYTES, (unsigned)g_deviceName.size(),
                     IsValidUtf8(g_deviceName) ? "" : ", not valid UTF-8");
             return ParseResult::ExitError;
@@ -1969,10 +2023,10 @@ static ParseResult ParseCommandLine(const int argc, char** argv) {
         return ParseResult::ExitError;
     }
     g_scMaxHubConnections = requested;
-    g_scHubUri = ParseStringArg(argc, argv, "--sc-hub-uri");
-    g_scFailoverUri = ParseStringArg(argc, argv, "--sc-failover-uri");
-    if (HasFlag(argc, argv, "--sc-failover-uri") && g_scHubUri.empty()) {
-        fprintf(stderr, "Error: --sc-failover-uri needs --sc-hub-uri (the primary hub it takes over from).\n");
+    g_scHubUri = ParseStringArg(argc, argv, "--sc-hub");
+    g_scFailoverUri = ParseStringArg(argc, argv, "--sc-failover-hub");
+    if (HasFlag(argc, argv, "--sc-failover-hub") && g_scHubUri.empty()) {
+        fprintf(stderr, "Error: --sc-failover-hub needs --sc-hub (the primary hub it takes over from).\n");
         return ParseResult::ExitError;
     }
     for (const std::string* uri : {&g_scHubUri, &g_scFailoverUri}) {
@@ -2036,6 +2090,10 @@ static void StartLogAndShowBanner() {
         CASExampleHelper::Log(CASExampleHelper::LogLevel::Warning,
                               "%s is set (for testing only): the run limit is %s.",
                               TEST_RUN_LIMIT_VARIABLE, FormatRunLimit(g_runLimitSeconds).c_str());
+    }
+    if (g_dccPassword[0] != '\0') {
+        // Say THAT a password is set, never what it is.
+        printf("FYI: DeviceCommunicationControl and ReinitializeDevice require a password (--dcc-password).\n");
     }
     WarnIfWindows10();
     if (!EnvironmentVariable(TEST_CRASH_VARIABLE).empty()) {
@@ -2364,7 +2422,7 @@ static bool AddScNetworkPortAndHubFunction() {
     return true;
 }
 
-// The hub CONNECTOR (initiator) role, only with --sc-hub-uri (see g_scHubUri):
+// The hub CONNECTOR (initiator) role, only with --sc-hub (see g_scHubUri):
 // the stack rejects an empty primary URI, and a hub does not need a connector
 // to answer the devices connected to it. It exists so this hub can ALSO dial
 // out to another hub (a real one, or a second instance of this example), with
@@ -2396,7 +2454,7 @@ static bool ConfigureHubConnector() {
             g_deviceInstance, SC_NETWORK_PORT_INSTANCE, vmac, sizeof(vmac),
             g_scHubUri.c_str(), (uint16_t)g_scHubUri.size(),
             g_scFailoverUri.c_str(), (uint16_t)g_scFailoverUri.size())) {
-        printf("Error: Failed to configure the BACnet/SC hub connector (--sc-hub-uri \"%s\").\n",
+        printf("Error: Failed to configure the BACnet/SC hub connector (--sc-hub \"%s\").\n",
                g_scHubUri.c_str());
         return false;
     }

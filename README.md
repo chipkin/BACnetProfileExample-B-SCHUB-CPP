@@ -35,7 +35,7 @@ licence, see [Build](#build).
 
 > **Versions:** this document describes **example v1.8.1**, built and verified
 > against **CAS BACnet Stack 6.0.23** (`6.x` @ `1e7dffe2b`), at
-> **Protocol_Revision 30**, with the vendored `common/` helper at **v3.6.1**.
+> **Protocol_Revision 30**, with the vendored `common/` helper at **v3.7.0**.
 > Running the example prints all three - if what it prints disagrees with this
 > line, trust the program and check `CHANGELOG.md`.
 
@@ -112,10 +112,10 @@ Allow UDP `n` through your firewall in addition to TCP 4443.
 
 ### Connecting to another hub
 
-`--sc-hub-uri wss://other-hub:4443/` makes this hub also connect, as a node, to
+`--sc-hub wss://other-hub:4443/` makes this hub also connect, as a node, to
 another BACnet/SC hub (the hub connector, BACnet/SC Annex AB): the hub dials
 the other hub with its own certificate and checks the other hub's certificate
-against its issuers. `--sc-failover-uri` names a second hub that is dialled
+against its issuers. `--sc-failover-hub` names a second hub that is dialled
 when the primary can't be reached. The BACnet stack owns the timers: it
 re-dials after a close and switches between the two hubs. A hub that leaves out
 the Hello option of its Connect-Accept needs `--sc-accept-hub-without-hello`
@@ -195,7 +195,7 @@ does not require.
 | [DM-DOB-B](https://bacnetstack.com/documentation/bibbs/dm-dob-b/) | Device Management - Dynamic Object Binding - B | ✅ |
 | [NM-SCH-B](https://bacnetstack.com/documentation/bibbs/nm-sch-b/) | Network Management - BACnet/SC Hub Function - B | ✅ (at most 4 devices) |
 | [DS-RPM-B](https://bacnetstack.com/documentation/bibbs/ds-rpm-b/) | Data Sharing - ReadPropertyMultiple - B (not required by B-SCHUB) | ✅ |
-| [DM-DCC-B](https://bacnetstack.com/documentation/bibbs/dm-dcc-b/) | Device Management - DeviceCommunicationControl - B (not required by B-SCHUB) | ✅ (no password) |
+| [DM-DCC-B](https://bacnetstack.com/documentation/bibbs/dm-dcc-b/) | Device Management - DeviceCommunicationControl - B (not required by B-SCHUB) | ✅ (password: `--dcc-password`) |
 | [DM-TS-B](https://bacnetstack.com/documentation/bibbs/dm-ts-b/) | Device Management - TimeSynchronization - B (not required by B-SCHUB) | ✅ |
 | [DM-UTC-B](https://bacnetstack.com/documentation/bibbs/dm-utc-b/) | Device Management - UTCTimeSynchronization - B (not required by B-SCHUB) | ✅ |
 
@@ -210,7 +210,7 @@ flag and the Device's time zone (below).
 |---------|-------|
 | ReadProperty, ReadPropertyMultiple | Every property of every object (DS-RP-B, DS-RPM-B). Segmented in both directions. |
 | Who-Is / I-Am, Who-Has / I-Have | Discovery, through the hub (DM-DDB-B, DM-DOB-B), and over BACnet/IP with `--port`. An I-Am is broadcast at start-up only with `--port`: otherwise no device is connected yet. |
-| DeviceCommunicationControl | DM-DCC-B. |
+| DeviceCommunicationControl | DM-DCC-B. The password is `--dcc-password` (none by default), also for ReinitializeDevice. |
 | TimeSynchronization | DM-TS-B. Sets the Device's clock (`Local_Date`, `Local_Time`); a request with an unspecified field or a day the month does not have is ignored. The correction is kept in memory only. |
 | UTCTimeSynchronization | DM-UTC-B. Sets the same clock from UTC: the local time is the UTC minus `UTC_Offset`, plus an hour while `Daylight_Savings_Status` is TRUE. Ignored the same way. |
 | AtomicReadFile | The four certificate File objects (never the private key). |
@@ -352,6 +352,10 @@ yourself.
 .\BACnetExampleBSCHUB.exe
 ```
 
+Options such as `--sc-port`, `--sc-cert-dir`, `--deviceID`, `--deviceName`,
+`--port` and `--dcc-password` are listed under
+[Command-line options](#command-line-options).
+
 Run it from the repository (or release) folder so it finds `./certs`, the
 **demo certificate set** that comes with the example. Each
 [release](https://github.com/chipkin/BACnetProfileExample-B-SCHUB-CPP/releases)
@@ -366,7 +370,7 @@ Expected output:
 ```
 BACnet B-SCHUB (BACnet/SC Hub) Example - C++ v1.8.1
 CAS BACnet Stack version: 6.0.23.0
-Common helper (common/) version: 3.6.1
+Common helper (common/) version: 3.7.0
 
 ================================================================================
 This is an example of using the CAS BACnet Stack to build a BACnet/SC hub (B-SCHUB profile). It is for evaluation and testing only, not for production. It accepts at most 4 BACnet/SC devices and stops after 24 hours. For a production-ready BACnet/SC hub, the Chipkin BACnet SC Hub: Contact Chipkin sales@chipkin.com
@@ -421,14 +425,15 @@ again to continue.
 |--------|---------|---------|
 | `--sc-cert-dir <dir>` | `./certs` | The certificate folder (a CARI tree - see [Certificates](#certificates)). |
 | `--deviceID <n>` | `389022` | Device instance; give each device on a BACnet network a unique one. |
-| `--device-name <name>` | `Chipkin Example B-SCHUB` | The Device's `Object_Name` (1 to 128 bytes of UTF-8, ASCII on Windows), which must be unique on the BACnet internetwork. Also the name in the hub's certificate request. |
+| `--deviceName <name>` | `Chipkin Example B-SCHUB` | The Device's `Object_Name` (1 to 128 bytes of UTF-8, ASCII on Windows), which must be unique on the BACnet internetwork. Also the name in the hub's certificate request. |
 | `--port <n>` | off | Also open a BACnet/IP port - Network Port 1 on UDP port `n` (47808 is the usual one) - for finding and managing the hub over plain BACnet/IP. Without it the hub is reachable only over BACnet/SC and opens no UDP socket. See [BACnet/IP (optional)](#bacnetip-optional). |
 | `--ip-network-number <n>`, `--sc-network-number <n>` | none | The BACnet network number (1 to 65534) of Network Port 1 (only with `--port`) and of the BACnet/SC port, reported as configured; they must differ. This device is not a router, so the number is informational. |
 | `--sc-port <n>` | `4443` | BACnet/SC (WebSocket/TLS) port devices connect to. |
 | `--sc-max-hub-connections <n>` | `4` | Accept at most `n` BACnet/SC devices (1 to 4). The limit can only be lowered: a larger value is refused. |
 | `--sc-rate-limit <n>`, `--sc-rate-limit-total <n>` | `10`, `50` | New BACnet/SC connection attempts accepted per second from one address, and in total; `0` turns a limit off. A refused attempt is cut off before the TLS handshake and logged (at most one line every 10 seconds). |
-| `--sc-hub-uri <wss://host:port/path>` | none | Also connect to another BACnet/SC hub - the hub connector - with this hub's certificate. See [Connecting to another hub](#connecting-to-another-hub). |
-| `--sc-failover-uri <wss://host:port/path>` | none | The failover hub, dialled when the primary hub (`--sc-hub-uri`) can't be reached. |
+| `--sc-hub <wss://host:port/path>` | none | Also connect to another BACnet/SC hub - the hub connector - with this hub's certificate. See [Connecting to another hub](#connecting-to-another-hub). |
+| `--sc-failover-hub <wss://host:port/path>` | none | The failover hub, dialled when the primary hub (`--sc-hub`) can't be reached. |
+| `--dcc-password <string>` | `""` (none) | The password DeviceCommunicationControl and ReinitializeDevice require. It crosses the wire in plaintext, and a command-line argument shows in process listings and shell history: a guard against accidents, not a security boundary. |
 | `--sc-accept-device-without-hello [on\|off]` | off | Accept a device whose Connect-Request leaves out the Hello option ANSI/ASHRAE 135 AB.2.2 requires. YABE needs it - see [Testing with YABE](#testing-with-yabe). |
 | `--sc-accept-hub-without-hello [on\|off]` | off | The hub connector accepts a Connect-Accept without the Hello option, from a hub that leaves it out. |
 | `--import-cari <zip>` | - | Install a CA's CARI response (the hub's certificate and issuers) in the certificate folder; then exit. |
@@ -439,6 +444,10 @@ Any other option is refused, and so is an option with no value or a bad one.
 The connection limit (4 BACnet/SC devices) can be lowered but not raised, and
 the run limit (24 hours) is fixed. `--help` also names the files the example
 writes and links to this repository.
+
+The old names `--device-name`, `--sc-hub-uri` and `--sc-failover-uri` still
+work in this release (each prints a note); they will be removed in the next
+one. Use `--deviceName`, `--sc-hub` and `--sc-failover-hub`, the series' names.
 
 **For automated tests only**, the environment variable
 `BSCHUB_TEST_RUN_LIMIT_SECONDS=<n>` shortens the run limit to `n` seconds (1
@@ -505,10 +514,11 @@ and Linux; [tests/sc/README.md](tests/sc/README.md) has the command for each.
 |---|---|
 | `hub_listener_test.py` | TLS 1.3 and subprotocol negotiation, refusal of bad clients, Connect-Request/Accept, the Hello option (and `--sc-accept-device-without-hello`). |
 | `connection_limit_test.py` | The start-up banner; 4 devices accepted, the 5th refused and logged; the limit can't be raised. |
-| `startup_test.py` | `--help` (repository link, the request-file note, `--port`), `logs/B-SCHUB.log` (everything, emptied at start-up), BACnet/IP off unless `--port`. |
+| `startup_test.py` | `--help` (repository link, the request-file note, `--port`, `--dcc-password`, the series' option names), `logs/B-SCHUB.log` (everything, emptied at start-up), BACnet/IP off unless `--port`. |
 | `ip_port_test.py` | The optional BACnet/IP port: Who-Is/I-Am, `Object_List`, Network Port 1's addressing and network numbers over UDP; the option checks. |
-| `hub_options_test.py` | `--device-name`, `--sc-max-hub-connections` (lowering only) and the rate limits. |
-| `connector_test.py` | The hub connector against a fake hub: dial-out, reconnect, failover, `--sc-accept-hub-without-hello`, an unusable revocation list, the option checks. |
+| `hub_options_test.py` | `--deviceName` (and the old name `--device-name`), `--sc-max-hub-connections` (lowering only) and the rate limits. |
+| `connector_test.py` | The hub connector against a fake hub: dial-out, reconnect, failover, `--sc-accept-hub-without-hello`, an unusable revocation list, the old names `--sc-hub-uri` / `--sc-failover-uri`, the option checks. |
+| `dcc_test.py` | DeviceCommunicationControl and ReinitializeDevice with `--dcc-password`: a wrong or missing password refused (password-failure), the deprecated DISABLE refused, DISABLE_INITIATION and ENABLE accepted with the hub still answering; no password required without the option. |
 | `time_sync_test.py` | TimeSynchronization (DM-TS-B): the service sets `Local_Date` / `Local_Time` (over BACnet/IP and over BACnet/SC), the clock keeps running, and bad requests are ignored. |
 | `utc_time_sync_test.py` | UTCTimeSynchronization (DM-UTC-B): `UTC_Offset` and `Daylight_Savings_Status` start from the host's time zone and are writable (bad `UTC_Offset` values refused); the service sets `Local_Date` / `Local_Time` to UTC minus `UTC_Offset` (plus an hour for daylight saving) over BACnet/IP and BACnet/SC, across midnight, a year end and a leap day; bad requests are ignored. |
 | `run_limit_test.py` | The 24-hour run limit, with the test-only shorter limit. |

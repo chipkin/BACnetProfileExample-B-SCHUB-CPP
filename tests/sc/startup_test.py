@@ -9,8 +9,10 @@ and checks:
   1. --help links to the repository on GitHub, says the certificate request
      (hub-cari-request.zip) is created at start-up if it doesn't already exist,
      names logs/B-SCHUB.log, lists --port as the opt-in BACnet/IP port (and not
-     --generate-csr), and doesn't advertise the product (only the start-up and
-     the limit messages do).
+     --generate-csr), lists --dcc-password and the series' option names
+     (--deviceName, --sc-hub, --sc-failover-hub, not the old ones), and
+     doesn't advertise the product (only the start-up and the limit messages
+     do).
   2. The log file: logs/B-SCHUB.log in the folder the hub runs in (made if
      missing), with everything the console showed - the example's own lines,
      libwebsockets' and the stack's - and its full path printed at start-up.
@@ -92,6 +94,10 @@ def main():
         record("--help names the log file", "logs/B-SCHUB.log" in text)
         record("--help lists --port as an opt-in BACnet/IP port, and not --generate-csr",
                "--port <n>" in text and "Off by default" in text and "--generate-csr" not in text)
+        record("--help lists --dcc-password", "--dcc-password <string>" in text)
+        record("--help lists the series' option names, not the old ones",
+               all(name in text for name in ("--deviceName", "--sc-hub ", "--sc-failover-hub")) and
+               not any(old in text for old in ("--device-name", "--sc-hub-uri", "--sc-failover-uri")))
         record("--help doesn't advertise the product", "sales@chipkin.com" not in text)
         record("--help doesn't make a log file", not (tmp / "logs").exists())
 

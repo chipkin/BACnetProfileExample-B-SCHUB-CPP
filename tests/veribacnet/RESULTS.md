@@ -27,7 +27,7 @@ DeviceCommunicationControl.
 |---:|---|
 | 29 | The BACnet/SC hub function tests (clause 12.5) and one Network Port Command row that needs a BACnet/SC connection: the test tool cannot connect to the hub's `wss://` port yet, so they wait for an operator. **The hub function itself is not measured by this project.** |
 | 12 | Network Port tests that need a modeled Network Port scenario (activate changes, discard changes, command failures): this hub has no writable network configuration to model. |
-| 4 | Changing the Device's `Object_Name` / `Object_Identifier` over the network: they are set at start-up (`--device-name`, `--deviceID`), so the test needs an operator. |
+| 4 | Changing the Device's `Object_Name` / `Object_Identifier` over the network: they are set at start-up (`--deviceName`, `--deviceID`), so the test needs an operator. |
 | 4 | Disable-initiation tests that need the device to send something unprompted: a hub sends nothing until it is asked. |
 | 4 | Database_Revision tests that need object creation, deletion or a changeable `Object_Name`: the hub has none. |
 | 3 | DeviceCommunicationControl rows for Protocol_Revision 19 and earlier; this device is revision 30. |

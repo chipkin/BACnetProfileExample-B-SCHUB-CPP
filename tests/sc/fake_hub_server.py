@@ -3,7 +3,7 @@
 # Public-domain example code (CC0) - see ../../LICENSE.
 """
 fake_hub_server.py - a fake BACnet/SC hub, to test the hub connector
-(--sc-hub-uri / --sc-failover-uri) of BACnetProfileExample-B-SCHUB-CPP.
+(--sc-hub / --sc-failover-hub) of BACnetProfileExample-B-SCHUB-CPP.
 
 A mutual-TLS WebSocket server offering the hub.bsc.bacnet.org subprotocol. It
 answers a Connect-Request with a Connect-Accept and a Heartbeat-Request with a
@@ -30,7 +30,7 @@ USAGE
 
     then, in a separate terminal:
 
-        ./build/BACnetExampleBSCHUB --sc-hub-uri wss://127.0.0.1:47940/
+        ./build/BACnetExampleBSCHUB --sc-hub wss://127.0.0.1:47940/
 
     --once exits after the first connection closes (Ctrl+C works any time).
 """

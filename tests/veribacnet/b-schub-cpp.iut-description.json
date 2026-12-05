@@ -248,7 +248,7 @@
   "testDatabase": {
     "commandableTestPoints": [],
     "deviceConfigurationScenario": {
-      "notes": "The Device object is the only object whose identity can change, and only by start-up configuration: restart the example with --deviceID <n> or --device-name <text>. A WriteProperty to the Device's Object_Name or Object_Identifier is refused (write-access-denied), so nothing changes over the network.",
+      "notes": "The Device object is the only object whose identity can change, and only by start-up configuration: restart the example with --deviceID <n> or --deviceName <text>. A WriteProperty to the Device's Object_Name or Object_Identifier is refused (write-access-denied), so nothing changes over the network.",
       "objectNameChangeMethod": "replaceConfiguration",
       "safeAlternateObjectIdentifier": {
         "instance": 389922,
@@ -258,7 +258,7 @@
     },
     "identityMutationTestPoints": [
       {
-        "notes": "The Device object is the only object whose identity can change, and only by start-up configuration: restart the example with --deviceID <n> or --device-name <text>. A WriteProperty to the Device's Object_Name or Object_Identifier is refused (write-access-denied), so nothing changes over the network.",
+        "notes": "The Device object is the only object whose identity can change, and only by start-up configuration: restart the example with --deviceID <n> or --deviceName <text>. A WriteProperty to the Device's Object_Name or Object_Identifier is refused (write-access-denied), so nothing changes over the network.",
         "objectIdentifier": {
           "instance": 389022,
           "type": "device"

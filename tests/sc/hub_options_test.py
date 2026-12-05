@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC0-1.0
 # Public-domain example code (CC0) - see ../../LICENSE.
-"""The hub options: --device-name, --sc-max-hub-connections, --sc-rate-limit.
+"""The hub options: --deviceName, --sc-max-hub-connections, --sc-rate-limit.
 
 Starts the hub itself (with test certificates from tools/make_test_certs.py)
 and checks:
 
-  1. --device-name: the Device's Object_Name is the name given (read over the
+  1. --deviceName: the Device's Object_Name is the name given (read over the
      optional BACnet/IP port, --port), the hub's certificate request is made
      for that name, and an empty name, one over 128 bytes, or a missing value is
-     refused.
+     refused. The old name --device-name still works for one release, with
+     a note.
   2. --sc-max-hub-connections only lowers the limit of 4: with 2, two devices are
      accepted, the third gets a BVLC-Result NAK and the warning names 2; 5, 0 and
      abc are refused (5 with the example's "at most 4" message).
@@ -121,26 +122,26 @@ def main():
                        capture_output=True, timeout=60)
         listener.CLIENT_CERT = "client-01"
 
-        # 1. --device-name
+        # 1. --deviceName
         udp_port = ip.free_udp_port()
         log_path = tmp / "name.log"
         hub, log = ip.start_hub(exe, certs, log_path, "--port", str(udp_port), "--sc-port", str(ip.free_tcp_port()),
-                                "--device-name", "Hub Seven")
+                                "--deviceName", "Hub Seven")
         try:
-            record("--device-name: the hub starts", ip.wait_for(log_path, ") ready. Vendor ID"))
+            record("--deviceName: the hub starts", ip.wait_for(log_path, ") ready. Vendor ID"))
             name = object_name(udp_port)
-            record("--device-name: Object_Name is the name given", name == "Hub Seven", repr(name))
+            record("--deviceName: Object_Name is the name given", name == "Hub Seven", repr(name))
         finally:
             ip.stop_hub(hub, log)
-        record("--device-name: the ready line names it", "Hub Seven" in log_path.read_text(errors="replace"))
+        record("--deviceName: the ready line names it", "Hub Seven" in log_path.read_text(errors="replace"))
 
         empty_certs = tmp / "emptycerts"
         empty_certs.mkdir()
         log_path = tmp / "name-csr.log"
         hub, log = ip.start_hub(exe, empty_certs, log_path, "--sc-port", str(ip.free_tcp_port()),
-                                "--device-name", "Hub Request Name")
+                                "--deviceName", "Hub Request Name")
         try:
-            record("--device-name: a hub with no certificates starts", ip.wait_for(log_path, "certificate request:"))
+            record("--deviceName: a hub with no certificates starts", ip.wait_for(log_path, "certificate request:"))
         finally:
             ip.stop_hub(hub, log)
         csr_files = list(empty_certs.glob("cert1/device-*/port-*/csr-hub.pem"))
@@ -148,13 +149,27 @@ def main():
         if csr_files:
             csr = x509.load_pem_x509_csr(csr_files[0].read_bytes())
             subject = csr.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
-        record("--device-name: the certificate request is for that name", subject == "Hub Request Name", repr(subject))
+        record("--deviceName: the certificate request is for that name", subject == "Hub Request Name", repr(subject))
 
         for value, label in (("", "an empty name"), ("x" * 129, "a 129-byte name")):
-            refused, last = ip.refused(exe, certs, tmp, "--device-name", value)
-            record(f"--device-name: {label} is refused", refused, last)
-        ok, last = ip.refused(exe, certs, tmp, "--device-name")
-        record("--device-name with no value is refused", ok, last)
+            refused, last = ip.refused(exe, certs, tmp, "--deviceName", value)
+            record(f"--deviceName: {label} is refused", refused, last)
+        ok, last = ip.refused(exe, certs, tmp, "--deviceName")
+        record("--deviceName with no value is refused", ok, last)
+
+        # The old name --device-name still works for one release, with a note.
+        udp_port = ip.free_udp_port()
+        log_path = tmp / "old-name.log"
+        hub, log = ip.start_hub(exe, certs, log_path, "--port", str(udp_port), "--sc-port", str(ip.free_tcp_port()),
+                                "--device-name", "Hub Old Name")
+        try:
+            record("--device-name (old name): the hub starts", ip.wait_for(log_path, ") ready. Vendor ID"))
+            name = object_name(udp_port)
+            record("--device-name (old name): Object_Name is the name given", name == "Hub Old Name", repr(name))
+        finally:
+            ip.stop_hub(hub, log)
+        note = "Note: --device-name is the old name of --deviceName; it will be removed in the next release."
+        record("--device-name (old name): the note is printed once", log_path.read_text(errors="replace").count(note) == 1)
 
         # 2. --sc-max-hub-connections only lowers the limit.
         sc_port = ip.free_tcp_port()

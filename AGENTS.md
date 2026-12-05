@@ -118,6 +118,12 @@ bundled submodule.
 .\build\Release\BACnetExampleBSCHUB.exe [--sc-port 4443]            # Windows
 ```
 
+Other options: `--deviceID`, `--deviceName`, `--port`, `--dcc-password`
+(DeviceCommunicationControl / ReinitializeDevice password, default none),
+`--sc-hub`, `--sc-failover-hub` and the rest in `--help`. The old names
+`--device-name`, `--sc-hub-uri` and `--sc-failover-uri` are accepted, with a
+note, until the next release (`kOldOptionNames` in `main.cpp`).
+
 It runs from the repository folder with the demo certificates in `./certs`,
 and writes `logs/B-SCHUB.log` there (git-ignored). It makes no certificate
 request for the demo set (its key is public; see `EnsureHubRequest`).
@@ -161,7 +167,8 @@ every command):
    `discovery_test.py` (every property in every object's `Property_List`
    reads as a value).
 3. BACnet/SC: `hub_listener_test.py`, `file_object_test.py`,
-   `cert_procedure_test.py`, `connection_limit_test.py`. Don't claim BACnet/SC
+   `cert_procedure_test.py`, `connection_limit_test.py`, `dcc_test.py`
+   (`--dcc-password`). Don't claim BACnet/SC
    works from the configuration calls succeeding alone.
 4. Certificates: `hub_cert_test.py`, `cert_files_test.py`.
 5. Start-up and limits: `startup_test.py` (`--help`, the log file, no

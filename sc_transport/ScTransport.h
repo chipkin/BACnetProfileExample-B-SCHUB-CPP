@@ -14,7 +14,7 @@
 //     open/close a server lws_context that accepts mutually-authenticated TLS
 //     1.3 WebSocket connections offering the "hub.bsc.bacnet.org" subprotocol
 //     (135-2024 AB.7.1 - see sc_transport/README.md fact 1).
-//   * Connector (hub "initiate" role, only with --sc-hub-uri). Connect()/
+//   * Connector (hub "initiate" role, only with --sc-hub). Connect()/
 //     Disconnect() open/close ONE client lws_context PER CONNECTION
 //     (CONTEXT_PORT_NO_LISTEN), keyed by the exact URI string the stack passed
 //     to the initiate callback. Same subprotocol, same TLS 1.3-only

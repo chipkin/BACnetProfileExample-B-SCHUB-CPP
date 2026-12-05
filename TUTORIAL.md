@@ -29,14 +29,15 @@ name, device name and the BACnet/SC device UUID are all in the
 `CHANGE ALL OF THIS BEFORE YOU SHIP` block at the top of `main.cpp`, with a
 per-field note on each saying what to change it to. The device instance
 (`--deviceID`, default 389022, the series' instance for this example) and the
-`Object_Name` (`--device-name`) are already configurable per unit, so two hubs
+`Object_Name` (`--deviceName`) are already configurable per unit, so two hubs
 can be given distinct, unique identities without a rebuild.
 
-**Require a password for DeviceCommunicationControl and ReinitializeDevice** -
-the example accepts any request. A real device compares the `password`
-argument of both callbacks with its own secret and answers
-`ERROR_CODE_PASSWORD_FAILURE` on a mismatch. Keep the secret out of the command
-line (it would show in process listings).
+**Set the DeviceCommunicationControl and ReinitializeDevice password** -
+`--dcc-password` (default "", no password required). Both callbacks compare
+the request's `password` with it (`CASExampleHelper::PasswordMatches`) and
+answer `ERROR_CODE_PASSWORD_FAILURE` on a mismatch. In a product, read the
+secret from your own configuration, not the command line (an argument shows in
+process listings and shell history); it crosses the wire in plaintext either way.
 
 **Check the BACnet/SC side without a BACnet client** - press `m` for the
 connection and traffic counters `ScTransport` keeps (devices connected,
@@ -58,7 +59,7 @@ bounds how many are *connected*.
 
 **Add a BACnet/IP port, or a hub connector** - both are already there, off by
 default. `--port <n>` creates Network Port 1 and binds the UDP socket
-`ScTransportRouter` owns; `--sc-hub-uri` / `--sc-failover-uri` configure the hub
+`ScTransportRouter` owns; `--sc-hub` / `--sc-failover-hub` configure the hub
 connector with `BACnetStack_SetBACnetSCHubConnectorForNetworkPort`. The sections
 below say how each works.
 
@@ -100,13 +101,13 @@ The transport is real, compiled, and verified against real peers;
 into `sc_transport/ScTransport` - a libwebsockets + OpenSSL wrapper (fetched
 via vcpkg, never vendored) that implements the hub function's **listener**:
 TLS 1.3, mutual authentication, the `hub.bsc.bacnet.org` subprotocol. A hub
-does not need to dial out, but with `--sc-hub-uri` it can: `CallbackInitiateWebsocket`
+does not need to dial out, but with `--sc-hub` it can: `CallbackInitiateWebsocket`
 forwards to `ScTransport::Connect()`, which opens one TLS 1.3 client connection
 per hub URI with the hub's own certificate (mutual TLS; the other hub's
 certificate is checked against the issuers, and a revocation list that holds no
 CRL makes every connection fail). `ScTransport` never re-dials by itself: the
 stack's own timers decide when to dial again and when to switch to
-`--sc-failover-uri`.
+`--sc-failover-hub`.
 
 `sc_transport/ScTransportRouter` is the stack&lt;-&gt;transport glue: it
 registers the stack's `ReceiveMessageForPort`/`SendMessageForPort` callbacks
@@ -395,7 +396,7 @@ not in `accepted`, comes out as a ⚠ row - that is a defect, not a feature.
 | Windows: *"No CMAKE_CXX_COMPILER could be found"* | Install Visual Studio with the "Desktop development with C++" workload, then re-run from a fresh terminal. |
 | First build seems stuck for minutes | Normal - it's compiling ~600 stack files. Only the first build is slow. |
 | A BACnet/IP tool can't find the hub | Expected unless the hub was started with `--port <n>`: by default it has no BACnet/IP port. Either add `--port` (the tool then finds Device 389022 on UDP `n`), or connect to the hub over BACnet/SC (`wss://<this computer>:4443/`) with a device certificate, and send Who-Is there. |
-| The hub never connects to the hub named in `--sc-hub-uri` | The "dialing out to ..." line says it tried; the line after it (or the "Connect(...) failed" line) says why. The other hub must trust the issuer of this hub's certificate, and this hub must trust the other hub's. A hub that leaves out the Hello option of its Connect-Accept needs `--sc-accept-hub-without-hello`. An `issuer-crl.pem` that holds no CRL stops every connection. `tests/sc/connector_test.py` and `fake_hub_server.py` show a working connection. |
+| The hub never connects to the hub named in `--sc-hub` | The "dialing out to ..." line says it tried; the line after it (or the "Connect(...) failed" line) says why. The other hub must trust the issuer of this hub's certificate, and this hub must trust the other hub's. A hub that leaves out the Hello option of its Connect-Accept needs `--sc-accept-hub-without-hello`. An `issuer-crl.pem` that holds no CRL stops every connection. `tests/sc/connector_test.py` and `fake_hub_server.py` show a working connection. |
 | *"could not create the log file"* | Another copy of the example is already running in the same folder (on Windows it holds `logs/B-SCHUB.log`), or the folder isn't writable. The example still runs, logging to the console only; run each copy from its own folder. |
 | The example stopped after 24 hours | Expected: the run limit. Start it again; for a hub that keeps running, see the Chipkin BACnet SC Hub. |
 | DeviceCommunicationControl `disable` returns an error | Expected. The plain `disable` value is deprecated at Protocol_Revision >= 20; use `disable-initiation` instead. |
