@@ -19,7 +19,7 @@ Date: 2026-11-02. Chipkin Automation Systems Inc., <https://store.chipkin.com/>.
 | **Product Name** | BACnet B-SCHUB (BACnet/SC Hub) Example - C++ |
 | **Product Model Number** | CAS BACnet Stack Example - B-SCHUB |
 | **Application Software Version** | 1.8.1 |
-| **Firmware Revision** | 6.0.23.0 (the CAS BACnet Stack version) |
+| **Firmware Revision** | 6.1.2.0 (the CAS BACnet Stack version) |
 | **BACnet Protocol Version** | 1 |
 | **BACnet Protocol Revision** | 30 |
 

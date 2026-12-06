@@ -1,7 +1,6 @@
 {
-  "capturedAt": "2026-10-27T23:51:04.650Z",
+  "capturedAt": "2026-12-06T06:05:31.402Z",
   "derivedBibbs": [
-    "DM-BR-B (partial)",
     "DM-DCC-B",
     "DM-DDB-B",
     "DM-DOB-B",
@@ -14,14 +13,16 @@
   ],
   "errors": [],
   "iam": {
+    "address": "127.0.0.1",
     "deviceInstance": 389022,
     "maxApdu": 1476,
+    "port": 47848,
     "segmentation": "both",
     "vendorId": 389
   },
   "identity": {
     "applicationSoftwareVersion": "1.8.1",
-    "firmwareRevision": "6.0.23.0",
+    "firmwareRevision": "6.1.2.0",
     "modelName": "CAS BACnet Stack Example - B-SCHUB",
     "objectName": "Chipkin Example B-SCHUB",
     "protocolRevision": 30,
@@ -165,7 +166,7 @@
           "status": "ok",
           "value": {
             "tag": "boolean",
-            "value": true
+            "value": false
           }
         },
         "description": {
@@ -193,7 +194,7 @@
           "status": "ok",
           "value": {
             "tag": "characterString",
-            "value": "6.0.23.0"
+            "value": "6.1.2.0"
           }
         },
         "localDate": {
@@ -201,9 +202,9 @@
           "value": {
             "tag": "date",
             "value": {
-              "day": 27,
-              "month": 10,
-              "weekday": 2,
+              "day": 5,
+              "month": 12,
+              "weekday": 6,
               "year": 2026
             }
           }
@@ -213,10 +214,10 @@
           "value": {
             "tag": "time",
             "value": {
-              "hour": 15,
+              "hour": 23,
               "hundredths": 0,
-              "minute": 49,
-              "second": 45
+              "minute": 5,
+              "second": 32
             }
           }
         },
@@ -502,7 +503,7 @@
           "status": "ok",
           "value": {
             "tag": "signedInt",
-            "value": 480
+            "value": 420
           }
         },
         "vendorIdentifier": {
@@ -598,19 +599,19 @@
               {
                 "tag": "date",
                 "value": {
-                  "day": 27,
+                  "day": 28,
                   "month": 10,
-                  "weekday": 2,
+                  "weekday": 3,
                   "year": 2026
                 }
               },
               {
                 "tag": "time",
                 "value": {
-                  "hour": 21,
+                  "hour": 20,
                   "hundredths": 0,
-                  "minute": 10,
-                  "second": 35
+                  "minute": 6,
+                  "second": 43
                 }
               }
             ]
@@ -709,19 +710,19 @@
               {
                 "tag": "date",
                 "value": {
-                  "day": 27,
+                  "day": 28,
                   "month": 10,
-                  "weekday": 2,
+                  "weekday": 3,
                   "year": 2026
                 }
               },
               {
                 "tag": "time",
                 "value": {
-                  "hour": 21,
+                  "hour": 20,
                   "hundredths": 0,
-                  "minute": 10,
-                  "second": 35
+                  "minute": 6,
+                  "second": 43
                 }
               }
             ]
@@ -820,19 +821,19 @@
               {
                 "tag": "date",
                 "value": {
-                  "day": 27,
+                  "day": 28,
                   "month": 10,
-                  "weekday": 2,
+                  "weekday": 3,
                   "year": 2026
                 }
               },
               {
                 "tag": "time",
                 "value": {
-                  "hour": 21,
+                  "hour": 20,
                   "hundredths": 0,
-                  "minute": 10,
-                  "second": 35
+                  "minute": 6,
+                  "second": 43
                 }
               }
             ]
@@ -931,19 +932,19 @@
               {
                 "tag": "date",
                 "value": {
-                  "day": 27,
+                  "day": 28,
                   "month": 10,
-                  "weekday": 2,
+                  "weekday": 3,
                   "year": 2026
                 }
               },
               {
                 "tag": "time",
                 "value": {
-                  "hour": 21,
+                  "hour": 20,
                   "hundredths": 0,
-                  "minute": 10,
-                  "second": 35
+                  "minute": 6,
+                  "second": 43
                 }
               }
             ]
@@ -1018,6 +1019,27 @@
           "value": {
             "tag": "unsignedInt",
             "value": 47848
+          }
+        },
+        "bbmdAcceptFdRegistrations": {
+          "status": "ok",
+          "value": {
+            "tag": "boolean",
+            "value": false
+          }
+        },
+        "bbmdBroadcastDistributionTable": {
+          "status": "ok",
+          "value": {
+            "tag": "characterString",
+            "value": "host-specific (not recorded)"
+          }
+        },
+        "bbmdForeignDeviceTable": {
+          "status": "ok",
+          "value": {
+            "tag": "characterString",
+            "value": "host-specific (not recorded)"
           }
         },
         "changesPending": {
@@ -1240,6 +1262,9 @@
         "bacnetIpMode",
         "ipSubnetMask",
         "bacnetIpUdpPort",
+        "bbmdAcceptFdRegistrations",
+        "bbmdBroadcastDistributionTable",
+        "bbmdForeignDeviceTable",
         "changesPending",
         "command",
         "fdBbmdAddress",
@@ -1554,13 +1579,63 @@
           }
         },
         "scPrimaryHubConnectionStatus": {
-          "detail": {
-            "kind": "decode",
-            "message": "ReadPropertyMultiple-ACK for networkPort:2 scPrimaryHubConnectionStatus has a PropertyValue shape the decoder does not handle: {\"_context\":\"4\",\"SCHubConnection\":{\"ConnectionState\":{\"_text\":\"Unknown Enumeration Value (0)\",\"_context\":\"0\",\"_datatype\":\"9\",\"_datatypeLabel\":\"Enumerated\",\"_value\":\"0\"},\"ConnectTimestamp\":{\"_context\":\"1\",\"Date\":{\"_text\":\"Unspecified Month, Unspecified Day, Unspecified Year, Unspecified Day of Week\",\"_datatype\":\"10\",\"_datatypeLabel\":\"Date\",\"_day\":\"255\",\"_month\":\"255\",\"_weekday\":\"255\",\"_year\":\"255\"},\"Time\":{\"_text\":\"*:*:*.*\",\"_datatype\":\"11\",\"_datatypeLabel\":\"Time\",\"_hour\":\"255\",\"_hundredthSeconds\":\"255\",\"_minute\":\"255\",\"_second\":\"255\"}},\"DisconnectTimestamp\":{\"_context\":\"2\",\"Date\":{\"_text\":\"Uns…",
-            "path": "rpm"
-          },
-          "reason": "decode failed: ReadPropertyMultiple-ACK for networkPort:2 scPrimaryHubConnectionStatus has a PropertyValue shape the decoder does not handle: {\"_context\":\"4\",\"SCHubConnection\":{\"ConnectionState\":{\"_text\":\"Unknown Enumeration Value (0)\",\"_context\":\"0\",\"_datatype\":\"9\",\"_datatypeLabel\":\"Enumerated\",\"_value\":\"0\"},\"ConnectTimestamp\":{\"_context\":\"1\",\"Date\":{\"_text\":\"Unspecified Month, Unspecified Day, Unspecified Year, Unspecified Day of Week\",\"_datatype\":\"10\",\"_datatypeLabel\":\"Date\",\"_day\":\"255\",\"_month\":\"255\",\"_weekday\":\"255\",\"_year\":\"255\"},\"Time\":{\"_text\":\"*:*:*.*\",\"_datatype\":\"11\",\"_datatypeLabel\":\"Time\",\"_hour\":\"255\",\"_hundredthSeconds\":\"255\",\"_minute\":\"255\",\"_second\":\"255\"}},\"DisconnectTimestamp\":{\"_context\":\"2\",\"Date\":{\"_text\":\"Uns…",
-          "status": "error"
+          "status": "ok",
+          "value": {
+            "tag": "constructed",
+            "value": [
+              {
+                "name": "Unknown Enumeration Value (0)",
+                "tag": "enumerated",
+                "value": 0
+              },
+              {
+                "tag": "constructed",
+                "value": [
+                  {
+                    "tag": "date",
+                    "value": {
+                      "day": 255,
+                      "month": 255,
+                      "weekday": 255,
+                      "year": 2155
+                    }
+                  },
+                  {
+                    "tag": "time",
+                    "value": {
+                      "hour": 255,
+                      "hundredths": 255,
+                      "minute": 255,
+                      "second": 255
+                    }
+                  }
+                ]
+              },
+              {
+                "tag": "constructed",
+                "value": [
+                  {
+                    "tag": "date",
+                    "value": {
+                      "day": 255,
+                      "month": 255,
+                      "weekday": 255,
+                      "year": 2155
+                    }
+                  },
+                  {
+                    "tag": "time",
+                    "value": {
+                      "hour": 255,
+                      "hundredths": 255,
+                      "minute": 255,
+                      "second": 255
+                    }
+                  }
+                ]
+              }
+            ]
+          }
         },
         "scPrimaryHubUri": {
           "status": "ok",

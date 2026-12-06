@@ -68,7 +68,7 @@
     "capturedAt": "2026-10-27T21:52:04.433Z",
     "readDeviceProperties": {
       "applicationSoftwareVersion": "1.8.1",
-      "firmwareRevision": "6.0.23.0",
+      "firmwareRevision": "6.1.2.0",
       "modelName": "CAS BACnet Stack Example - B-SCHUB",
       "objectName": "Chipkin Example B-SCHUB",
       "protocolRevision": 30,
@@ -88,7 +88,7 @@
   "identity": {
     "applicationSoftwareVersion": "1.8.1",
     "deviceInstance": 389022,
-    "firmwareRevision": "6.0.23.0",
+    "firmwareRevision": "6.1.2.0",
     "modelName": "CAS BACnet Stack Example - B-SCHUB",
     "objectName": "Chipkin Example B-SCHUB",
     "protocolRevision": 30,
