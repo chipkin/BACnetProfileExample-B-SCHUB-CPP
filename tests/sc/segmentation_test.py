@@ -4,7 +4,7 @@
 """Segmentation (ANSI/ASHRAE 135 clause 5.2) against the example over BACnet/SC.
 
 The hub claims Segmentation_Supported = segmented-both (the CAS BACnet Stack's
-default since 6.x, cas-bacnet-stack#2992). This checks the claim is real,
+default since 6.x). This checks the claim is real,
 connected to the hub as a BACnet/SC device (sc_client.py):
 
   1. Device Segmentation_Supported is segmented-both, Max_Segments_Accepted > 1
@@ -96,7 +96,7 @@ async def main():
         app.device_object.maxApduLengthAccepted = 128
         SEGMENTS_RECEIVED = 0
         request = ReadPropertyMultipleRequest(
-            listOfReadAccessSpecs=[ReadAccessSpecification(
+            listOfReadAccessSpecifications=[ReadAccessSpecification(
                 objectIdentifier=device_id,
                 listOfPropertyReferences=[PropertyReference(propertyIdentifier="all")])],
             destination=device)
@@ -116,7 +116,7 @@ async def main():
         refs = [PropertyReference(propertyIdentifier=p)
                 for p in ("object-name", "object-type", "object-identifier", "description")] * 250
         request = ReadPropertyMultipleRequest(
-            listOfReadAccessSpecs=[ReadAccessSpecification(objectIdentifier=device_id,
+            listOfReadAccessSpecifications=[ReadAccessSpecification(objectIdentifier=device_id,
                                                            listOfPropertyReferences=refs)],
             destination=device)
         try:

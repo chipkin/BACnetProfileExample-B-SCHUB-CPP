@@ -121,6 +121,9 @@ jobs:
         with:
           submodules: recursive
           token: ${{ secrets.CAS_STACK_PAT || github.token }}
+          # Don't leave the token in .git/config: the job then builds and runs
+          # the pull request's code, which could read it.
+          persist-credentials: false
 
       - name: Stack commit (recorded in metrics.json)
         id: stack
@@ -355,13 +358,17 @@ jobs:
         shell: bash
         run: python tests/sc/utc_time_sync_test.py --exe "${{ matrix.exe }}"
 
-      - name: Hub options (--device-name, --sc-max-hub-connections, rate limits)
+      - name: Hub options (--deviceName, --sc-max-hub-connections, rate limits)
         shell: bash
         run: python tests/sc/hub_options_test.py --exe "${{ matrix.exe }}"
 
       - name: Hub connector and failover (against a fake hub)
         shell: bash
         run: python tests/sc/connector_test.py --exe "${{ matrix.exe }}"
+
+      - name: DeviceCommunicationControl and ReinitializeDevice password (--dcc-password)
+        shell: bash
+        run: python tests/sc/dcc_test.py --exe "${{ matrix.exe }}"
 
       - name: Start the example on the demo certificates
         shell: bash

@@ -3,7 +3,7 @@ BACnet Protocol Implementation Conformance Statement
 Vendor Name: "Chipkin Automation Systems"
 Product Name: "CAS BACnet Stack Example - B-SCHUB"
 Product Model Number: "CAS BACnet Stack Example - B-SCHUB"
-Product Description: "A BACnet Secure Connect hub built on the CAS BACnet Stack. BACnet/SC devices connect to it over TLS 1.3 WebSockets with mutual certificate authentication, and it relays their traffic. It can also connect out to another hub as a node (--sc-hub-uri). A BACnet/IP port for discovery and management is available when it is started with --port. Its certificates can be replaced over BACnet with the BACnet/SC certificate procedures."
+Product Description: "A BACnet Secure Connect hub built on the CAS BACnet Stack. BACnet/SC devices connect to it over TLS 1.3 WebSockets with mutual certificate authentication, and it relays their traffic. It can also connect out to another hub as a node (--sc-hub). A BACnet/IP port for discovery and management is available when it is started with --port. Its certificates can be replaced over BACnet with the BACnet/SC certificate procedures."
 
 BACnet Standardized Device Profiles Supported:
 {
@@ -111,11 +111,11 @@ object-name: "Chipkin Example B-SCHUB"
 object-type: DEVICE
 apdu-segment-timeout: 5000
 apdu-timeout: 10000
-application-software-version: "1.8.1"
+application-software-version: "1.9.0"
 daylight-savings-status: ? W
 description: "CAS BACnet Stack example: a BACnet/SC hub (B-SCHUB profile), with a BACnet/IP port (--port). For evaluation and testing only."
 device-address-binding: ?
-firmware-revision: "6.0.23.0"
+firmware-revision: "6.3.0.0"
 local-date: ?
 local-time: ?
 max-apdu-length-accepted: 1476
@@ -198,6 +198,9 @@ ip-dns-server: ?
 bacnet-ip-mode: NORMAL
 ip-subnet-mask: ?
 bacnet-ip-udp-port: 47848
+bbmd-accept-fd-registrations: FALSE
+bbmd-broadcast-distribution-table: {}
+bbmd-foreign-device-table: {}
 changes-pending: ?
 command: IDLE W
 fd-bbmd-address: ?

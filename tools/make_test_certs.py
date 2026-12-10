@@ -139,15 +139,24 @@ def resolve_paths(cert_dir: Path, hub_device_instance: int) -> HubPaths:
 # --- files ---------------------------------------------------------------------------
 
 def write_file(path: Path, data: bytes, is_private: bool = False) -> None:
-    """Writes `data`; a private file gets owner read/write only where the OS
-    allows it (on Windows the folder's ACL is what protects it)."""
+    """Writes `data` to "<path>.tmp", flushes it and renames it into place (as
+    cert_store.cpp's WriteTempFile/ReplaceWithTemp do). A private file is
+    created owner read/write only (0600) from the start on POSIX, so a key is
+    never readable by others; on Windows the folder's ACL is what protects it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    if is_private:
-        try:
-            os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
-        except OSError:
-            pass
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.unlink(missing_ok=True)  # a leftover from an interrupted write
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    fd = os.open(tmp, flags, stat.S_IRUSR | stat.S_IWUSR if is_private else 0o644)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def key_pem(key) -> bytes:

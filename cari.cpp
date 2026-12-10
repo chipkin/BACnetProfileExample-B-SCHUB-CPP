@@ -10,14 +10,8 @@
 #include <stdio.h>
 #include <time.h>
 
-#include <cerrno>
-#include <cstdlib>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <sstream>
-
-namespace fs = std::filesystem;
 
 namespace Cari {
 namespace {
@@ -107,40 +101,6 @@ std::vector<std::string> Split(const std::string& path) {
     return parts;
 }
 
-bool StartsWith(const std::string& s, const char* prefix) {
-    return s.compare(0, std::strlen(prefix), prefix) == 0;
-}
-bool EndsWith(const std::string& s, const char* suffix) {
-    const size_t n = std::strlen(suffix);
-    return s.size() >= n && s.compare(s.size() - n, n, suffix) == 0;
-}
-
-// "device-12" -> 12, if it is a legal device folder name.
-bool DeviceInstance(const std::string& folder, uint32_t* instance) {
-    if (!StartsWith(folder, "device-") || folder.size() == 7 || folder.size() > 14) {
-        return false;
-    }
-    const std::string digits = folder.substr(7);
-    if (digits.find_first_not_of("0123456789") != std::string::npos) {
-        return false;
-    }
-    const unsigned long v = std::strtoul(digits.c_str(), nullptr, 10);
-    if (v > 4194302UL) {
-        return false;
-    }
-    *instance = (uint32_t)v;
-    return true;
-}
-
-// "csr-abc.pem" with prefix "csr-" -> "abc", if legal.
-bool FileName(const std::string& file, const char* prefix, std::string* name) {
-    if (!StartsWith(file, prefix) || !EndsWith(file, ".pem")) {
-        return false;
-    }
-    *name = file.substr(std::strlen(prefix), file.size() - std::strlen(prefix) - 4);
-    return IsValidName(*name);
-}
-
 }  // namespace
 
 // --- Tree ----------------------------------------------------------------------
@@ -163,19 +123,6 @@ void Tree::AddFile(const std::string& path, const std::string& bytes) {
 
 void Tree::Remove(const std::string& path) {
     files.erase(path);
-}
-
-bool IsValidName(const std::string& text) {
-    if (text.empty() || text.size() > 128) {
-        return false;
-    }
-    for (const char c : text) {
-        const unsigned char u = (unsigned char)c;
-        if (u < 0x20 || u == 0x7F || std::strchr("<>:\"/\\|?*", c) != nullptr) {
-            return false;
-        }
-    }
-    return true;
 }
 
 // --- zip -------------------------------------------------------------------------
@@ -385,175 +332,6 @@ std::string WriteZip(const Tree& tree) {
     Put32(&zip, cdOffset);
     Put16(&zip, 0);
     return zip;
-}
-
-// --- CARI rules ---------------------------------------------------------------------
-
-bool Validate(const Tree& tree, bool response, std::vector<std::string>* problems) {
-    problems->clear();
-    auto problem = [problems](const std::string& path, const std::string& why) {
-        problems->push_back(path + ": " + why);
-    };
-    bool sawDevice = false;
-    std::set<std::string> devicesWithPort;
-
-    for (const std::string& folder : tree.folders) {
-        const std::vector<std::string> p = Split(folder);
-        uint32_t instance = 0;
-        if (p[0] != "cert1") {
-            problem(folder, "everything must be inside the cert1/ folder");
-        } else if (p.size() == 1) {
-            // cert1 itself
-        } else if (p.size() == 2 && p[1] == "issuer") {
-            if (!response) {
-                problem(folder, "issuer/ belongs in a response, not a request");
-            }
-        } else if (!DeviceInstance(p[1], &instance)) {
-            problem(folder, "a folder in cert1/ must be device-<instance> (0..4194302) or issuer");
-        } else if (p.size() == 2) {
-            sawDevice = true;
-        } else if (p.size() == 3 && p[2] == "router") {
-            // empty marker: the device routes between BACnet/SC networks
-        } else if (!StartsWith(p[2], "port-") || !IsValidName(p[2].substr(5))) {
-            problem(folder, "a folder in a device folder must be router or port-<id> (no < > : \" / \\ | ? *)");
-        } else if (p.size() == 3) {
-            devicesWithPort.insert(p[1]);
-        } else if (p.size() == 4 && p[3] == "hub") {
-            // empty marker: this port is a hub function
-        } else {
-            problem(folder, "unexpected folder (a port folder may only contain hub/)");
-        }
-    }
-
-    for (const auto& file : tree.files) {
-        const std::string& path = file.first;
-        const size_t size = file.second.size();
-        const std::vector<std::string> p = Split(path);
-        std::string name;
-        uint32_t instance = 0;
-        if (p[0] != "cert1" || p.size() < 2) {
-            problem(path, "everything must be inside the cert1/ folder");
-        } else if (p.size() == 2) {
-            if (p[1] == "vendor-data") {
-                if (size > MAX_VENDOR_DATA) problem(path, "larger than 1 MB");
-            } else if (p[1] == "request-notes.txt") {
-                if (size > MAX_NOTES) problem(path, "larger than 10 kB");
-            } else if (response && (p[1] == "response-notes.txt" || p[1] == "errors.txt")) {
-                if (size > MAX_NOTES && p[1] != "errors.txt") problem(path, "larger than 10 kB");
-            } else {
-                problem(path, "not a CARI file name (cert1/ may hold vendor-data, request-notes.txt" +
-                              std::string(response ? ", response-notes.txt, errors.txt" : "") + ")");
-            }
-        } else if (p.size() == 3 && p[1] == "issuer") {
-            if (!response) {
-                problem(path, "issuer files belong in a response, not a request");
-            } else if (p[2] != "iss-1.pem" && p[2] != "iss-2.pem") {
-                problem(path, "the issuer folder may only hold iss-1.pem and iss-2.pem");
-            }
-        } else if (p.size() == 4 && DeviceInstance(p[1], &instance) && StartsWith(p[2], "port-")) {
-            const bool known = FileName(p[3], "csr-", &name) || FileName(p[3], "key-", &name) ||
-                               (response && FileName(p[3], "opr-", &name));
-            if (!known) {
-                problem(path, std::string("a port folder may only hold csr-<name>.pem, key-<name>.pem") +
-                              (response ? ", opr-<name>.pem" : "") + " (no < > : \" / \\ | ? * in <name>)");
-            } else if (size > MAX_PEM) {
-                problem(path, "larger than 64 kB");
-            }
-        } else {
-            problem(path, "not a place a CARI file can be");
-        }
-    }
-
-    if (!sawDevice) {
-        problems->push_back("cert1/: there is no device-<instance> folder");
-    }
-    for (const std::string& folder : tree.folders) {
-        const std::vector<std::string> p = Split(folder);
-        uint32_t instance = 0;
-        if (p.size() == 2 && DeviceInstance(p[1], &instance) && devicesWithPort.count(p[1]) == 0) {
-            problem(folder, "a device folder must contain at least one port-<id> folder");
-        }
-    }
-    return problems->empty();
-}
-
-std::vector<CsrEntry> ListCsrs(const Tree& tree) {
-    std::vector<CsrEntry> csrs;
-    for (const auto& file : tree.files) {
-        const std::vector<std::string> p = Split(file.first);
-        CsrEntry e;
-        if (p.size() != 4 || p[0] != "cert1" || !DeviceInstance(p[1], &e.deviceInstance) ||
-            !StartsWith(p[2], "port-") || !FileName(p[3], "csr-", &e.name)) {
-            continue;
-        }
-        e.deviceFolder = p[1];
-        e.portFolder = p[2];
-        const std::string port = "cert1/" + p[1] + "/" + p[2];
-        e.csrPath = file.first;
-        e.oprPath = port + "/opr-" + e.name + ".pem";
-        e.keyPath = tree.Has(port + "/key-" + e.name + ".pem") ? port + "/key-" + e.name + ".pem" : std::string();
-        e.isHubPort = tree.folders.count(port + "/hub") != 0;
-        e.isRouter = tree.folders.count("cert1/" + p[1] + "/router") != 0;
-        csrs.push_back(e);
-    }
-    return csrs;
-}
-
-// --- disk ----------------------------------------------------------------------------
-
-bool WriteToDir(const Tree& tree, const std::string& baseDir, std::string* error) {
-    const fs::path base(baseDir);
-    std::error_code ec;
-    for (const std::string& folder : tree.folders) {
-        if (!IsSafeZipPath(folder)) {
-            *error = "unsafe folder \"" + folder + "\"";
-            return false;
-        }
-        fs::create_directories(base / fs::path(folder), ec);
-    }
-    for (const auto& file : tree.files) {
-        if (!IsSafeZipPath(file.first)) {
-            *error = "unsafe path \"" + file.first + "\"";
-            return false;
-        }
-        const fs::path path = base / fs::path(file.first);
-        fs::create_directories(path.parent_path(), ec);
-        std::ofstream f(path, std::ios::binary | std::ios::trunc);
-        if (!f) {
-            *error = "could not write \"" + path.string() + "\"";
-            return false;
-        }
-        f.write(file.second.data(), (std::streamsize)file.second.size());
-        f.close();
-        if (path.filename().string().compare(0, 4, "key-") == 0) {
-            fs::permissions(path, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ec);
-        }
-    }
-    return true;
-}
-
-bool ReadFromDir(const std::string& baseDir, Tree* out, std::string* error) {
-    *out = Tree();
-    const fs::path base(baseDir);
-    std::error_code ec;
-    if (!fs::is_directory(base / "cert1", ec)) {
-        *error = "no cert1/ folder in \"" + baseDir + "\"";
-        return false;
-    }
-    out->AddFolder("cert1");
-    for (auto it = fs::recursive_directory_iterator(base / "cert1", ec); !ec && it != fs::recursive_directory_iterator();
-         it.increment(ec)) {
-        const std::string rel = fs::relative(it->path(), base, ec).generic_string();
-        if (it->is_directory()) {
-            out->AddFolder(rel);
-        } else if (it->is_regular_file()) {
-            std::ifstream f(it->path(), std::ios::binary);
-            std::stringstream bytes;
-            bytes << f.rdbuf();
-            out->AddFile(rel, bytes.str());
-        }
-    }
-    return true;
 }
 
 }  // namespace Cari

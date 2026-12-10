@@ -20,8 +20,9 @@ product. Keep it that way:
 - **Stops after 24 hours** (`DEMO_RUN_LIMIT_SECONDS`), fixed. Only a test may
   shorten it, with the environment variable `BSCHUB_TEST_RUN_LIMIT_SECONDS`
   (never a command-line option; it can't raise the limit).
-- **BACnet/SC only** - no BACnet/IP port, no UDP socket, no `--port`. The
-  device is reached through its hub function. The BACnet/SC Network Port stays
+- **BACnet/SC by default** - no BACnet/IP port and no UDP socket unless
+  `--port <n>` adds Network Port 1. The device is reached through its hub
+  function. The BACnet/SC Network Port stays
   instance 2 (the CARI tree's `port-2`).
 - **The product messages appear only at start-up and on limit errors**: the
   start-up banner (`STARTUP_BANNER_FORMAT`), the connection-limit warning
@@ -32,8 +33,7 @@ product. Keep it that way:
   every console line, emptied at each start-up. No rotation, no option, no
   other log file.
 - **No production conveniences**: no HTTP server, service mode, installers,
-  config file, hub connector, extra command-line options. They belong to the
-  product. Keep the command line small.
+  config file. Keep the command line small.
 - **The hub never signs certificates.** It makes only its own request at
   start-up (`hub-cari-request.zip`, never overwritten; a new key only when it
   has none - an existing key is never replaced), a new key and CSR on
@@ -46,7 +46,9 @@ product. Keep it that way:
 This repository is self-contained:
 
 - `main.cpp` - the example device: objects, BACnet/SC configuration, the
-  certificate procedures, the command line and the main loop.
+  certificate procedures, the command line and the main loop. Sections are
+  numbered 1..10 in file order; `main()` (section 10) calls one named set-up
+  function per step (section 9), as B-BC-CPP does - keep it a short checklist.
 - `common/` - the shared helper, vendored in-repo (a copy - see Conventions).
 - `sc_transport/` - the BACnet/SC WebSocket+TLS transport (`ScTransport`,
   libwebsockets + OpenSSL via vcpkg) and the stack&lt;-&gt;transport glue
@@ -116,9 +118,15 @@ bundled submodule.
 .\build\Release\BACnetExampleBSCHUB.exe [--sc-port 4443]            # Windows
 ```
 
+Other options: `--deviceID`, `--deviceName`, `--port`, `--dcc-password`
+(DeviceCommunicationControl / ReinitializeDevice password, default none),
+`--sc-hub`, `--sc-failover-hub` and the rest in `--help`. The old names
+`--device-name`, `--sc-hub-uri` and `--sc-failover-uri` are accepted, with a
+note, until the next release (`kOldOptionNames` in `main.cpp`).
+
 It runs from the repository folder with the demo certificates in `./certs`,
-and writes `logs/B-SCHUB.log` there (and `certs/hub-cari-request.zip` - both
-git-ignored).
+and writes `logs/B-SCHUB.log` there (git-ignored). It makes no certificate
+request for the demo set (its key is public; see `EnsureHubRequest`).
 Device instance 389022 (fixed - the series' table entry for B-SCHUB).
 Interactive keys while running: `h` help, `q` quit, up/down nudge Analog
 Input 1, `m` BACnet/SC counters.
@@ -159,7 +167,8 @@ every command):
    `discovery_test.py` (every property in every object's `Property_List`
    reads as a value).
 3. BACnet/SC: `hub_listener_test.py`, `file_object_test.py`,
-   `cert_procedure_test.py`, `connection_limit_test.py`. Don't claim BACnet/SC
+   `cert_procedure_test.py`, `connection_limit_test.py`, `dcc_test.py`
+   (`--dcc-password`). Don't claim BACnet/SC
    works from the configuration calls succeeding alone.
 4. Certificates: `hub_cert_test.py`, `cert_files_test.py`.
 5. Start-up and limits: `startup_test.py` (`--help`, the log file, no

@@ -114,10 +114,15 @@ Starts the executable itself, in a temporary folder:
   but not `--generate-csr`, and doesn't advertise the product;
 - a run writes `logs/B-SCHUB.log` (the folder is made), byte for byte what
   the console showed - including libwebsockets' lines - and prints its full
-  path at start-up; a restart empties it first;
+  path at start-up; a restart empties it first; `--import-cari`, `--version`
+  and a bad option don't, and nor does a second copy started in the same
+  folder (it logs to its console only);
 - without `--port` nothing in the start-up mentions BACnet/IP or a UDP port;
   with `--port <n>` the start-up (and the log file) says the hub listens on
-  UDP port `n`. UDP port 47808 is never touched.
+  UDP port `n`. UDP port 47808 is never touched;
+- with the **test-only** environment variable `BSCHUB_TEST_CRASH` set, the hub
+  throws an exception nothing catches right after starting; the reason
+  ("uncaught exception: ...") still reaches both the console and the log file.
 
 ```
 python tests/sc/startup_test.py --exe build/BACnetExampleBSCHUB
@@ -185,11 +190,12 @@ same moment agrees. Over BACnet/SC a UTCTimeSynchronization sets the clock and
 python tests/sc/utc_time_sync_test.py --exe build/BACnetExampleBSCHUB
 ```
 
-## `hub_options_test.py` (`--device-name`, the connection limit, the rate limits)
+## `hub_options_test.py` (`--deviceName`, the connection limit, the rate limits)
 
-- **`--device-name`:** the Device's `Object_Name` (read over `--port`) is the name
+- **`--deviceName`:** the Device's `Object_Name` (read over `--port`) is the name
   given, the hub's certificate request is for it, and an empty name, a 129-byte
-  name or a missing value is refused.
+  name or a missing value is refused. The old name `--device-name` still works
+  (for one release), with a note.
 - **`--sc-max-hub-connections 2`:** two devices are accepted, the third gets a
   BVLC-Result NAK and the warning says "at most 2"; 5, 0, -1, `abc`, 70000 and a
   missing value are refused (5 with the example's "at most 4" message).
@@ -207,16 +213,18 @@ python tests/sc/hub_options_test.py --exe build/BACnetExampleBSCHUB
 Runs `fake_hub_server.py` in-process as a mutual-TLS BACnet/SC hub and starts the
 executable against it.
 
-- **Primary hub:** `--sc-hub-uri` is dialled with the hub's own certificate; the
+- **Primary hub:** `--sc-hub` is dialled with the hub's own certificate; the
   Connect-Request carries the Hello option; after the Connect-Accept the stack's
   state machine reaches connected; when the fake hub closes the connection the
   hub logs it and the stack dials again.
-- **Failover:** with a primary nothing listens on, `--sc-failover-uri` is dialled.
+- **Failover:** with a primary nothing listens on, `--sc-failover-hub` is dialled.
 - **`--sc-accept-hub-without-hello`:** a Connect-Accept without Hello is not
   accepted by default, and is with the option (which logs a warning).
 - **Revocation list:** an `issuer-crl.pem` that holds no PEM CRL makes the
   connector refuse every hub (fail closed).
-- **Options:** `--sc-failover-uri` alone, a `ws://` or `http://` URI and a
+- **Old names:** `--sc-hub-uri` and `--sc-failover-uri` still work (for one
+  release), each with a note.
+- **Options:** `--sc-failover-hub` alone, a `ws://` or `http://` URI and a
   missing value are refused.
 
 ```
@@ -228,7 +236,25 @@ python tests/sc/connector_test.py --exe build/BACnetExampleBSCHUB
 ```
 python tests/sc/fake_hub_server.py --port 47940 --cert-dir certs
 # in a separate terminal:
-./build/BACnetExampleBSCHUB --sc-hub-uri wss://127.0.0.1:47940/
+./build/BACnetExampleBSCHUB --sc-hub wss://127.0.0.1:47940/
+```
+
+## `dcc_test.py` (DeviceCommunicationControl and ReinitializeDevice, `--dcc-password`)
+
+Starts the hub with `--dcc-password olive` on a test set and talks to it as a
+BACnet/SC device:
+
+- the start-up says a password is required, and not what it is;
+- DISABLE_INITIATION with a wrong password, or none, gets password-failure; the
+  deprecated DISABLE gets service-request-denied (Protocol_Revision 30);
+- DISABLE_INITIATION and ENABLE with the right password are acknowledged, and
+  the hub still answers ReadProperty and Who-Is (disable-initiation keeps it
+  answering);
+- ReinitializeDevice takes the same password (wrong: password-failure);
+- started without `--dcc-password`, no password is required.
+
+```
+python tests/sc/dcc_test.py --exe build/BACnetExampleBSCHUB
 ```
 
 ## `hub_cert_test.py` (the hub's own certificate)
@@ -245,6 +271,9 @@ running. It plays the CA with the `cryptography` package.
   device name. A second start-up logs that the zip already exists and leaves
   it (and the key) untouched; with the zip deleted, a start-up makes it again
   from the same CSR; a key with no CSR is never replaced (no zip, a warning).
+  No request is made for the demo key published in `certs/` (copied whole,
+  or `cert1/` alone) or for a test set holding `ca/ca-key.pem`: a warning
+  says how to get a real one instead.
 - **`--import-cari` refuses**, writing nothing: a response for another key,
   one with no issuer, one whose issuer didn't sign it, an expired
   certificate, a zip with a `../` path, and the request zip itself.
@@ -314,7 +343,7 @@ python tests/sc/segmentation_test.py --sc-port 4443 --cert-dir certs
 
 ## `discovery_test.py` (every listed property reads as a value)
 
-The series' discovery Wire Test (B-SS-CPP `tests/discovery_test.py`), done over
+The series' discovery Wire Test, done over
 BACnet/SC because the hub has no BACnet/IP port unless started with `--port`: what a client such as
 Chipkin BACnet Explorer does when it discovers a device.
 

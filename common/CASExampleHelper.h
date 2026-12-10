@@ -33,6 +33,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <time.h>
 
 namespace CASExampleHelper {
 
@@ -41,7 +42,7 @@ namespace CASExampleHelper {
 // version). Bump it whenever anything in common/ changes, and record the
 // change in common/CHANGELOG.md - every example in the series must then be
 // re-synced to the same common/ version.
-static const char* COMMON_VERSION = "3.6.1";
+static const char* COMMON_VERSION = "3.7.0";
 
 // Print the example's name + version, the linked CAS BACnet Stack version,
 // and the common/ helper version.
@@ -63,23 +64,28 @@ void PrintHelp(const char* appName, const char* appVersion);
 // carry on starting up. Every example in the series supports --help/--version,
 // so this lives here rather than in each main.cpp.
 //
-// showDccPasswordCliOption (added common/ 2.7.0, default true so every
-// EXISTING call site - one positional argument short - keeps printing the
-// "--dcc-password <string>" line exactly as before): pass false when an
-// example does NOT accept --dcc-password on the command line (e.g.
-// BACnetProfileExample-B-SCHUB-CPP as of its 2026-09 secrets-handling pass,
-// which accepts the DCC password only via its --config file - see that
-// repo's README.md "Configuration file" section for why: a CLI argument is
-// visible in process listings/shell history). This is a non-breaking,
-// default-valued addition - it does not remove ParseDccPasswordArg() (still
-// here, still usable by any example that still wants --dcc-password) or
-// change any existing 4-argument call site's behaviour.
+// showDccPasswordCliOption (default true): every example in the series reads
+// --dcc-password with ParseDccPasswordArg() below. Pass false only for a
+// program that executes neither DeviceCommunicationControl nor
+// ReinitializeDevice.
 //
-// showDeviceNameCliOption (added common/ 3.5.0, default false so every existing
-// call site prints exactly what it printed before): pass true when the example
-// reads --deviceName with ParseDeviceNameArg() below, and the help lists it.
+// showDeviceNameCliOption (default false): pass true when the example reads
+// --deviceName with ParseDeviceNameArg() below, and the help lists it.
+//
+// To list the example's own options too, call SetExampleOptionsHelp() first.
 bool HandleHelpAndVersionArgs(int argc, char** argv, const char* appName, const char* appVersion,
                               bool showDccPasswordCliOption = true, bool showDeviceNameCliOption = false);
+
+// Register a function that prints the example's OWN command-line options
+// (the ones beyond --port, --deviceID, --deviceName, --dcc-password and --xml).
+// HandleHelpAndVersionArgs calls it after the shared options, so --help lists
+// every option the example reads. Call it before HandleHelpAndVersionArgs:
+//
+//     CASExampleHelper::SetExampleOptionsHelp(PrintExampleOptions);
+//
+// Added common/ 3.7.0. Not calling it keeps the shared list only.
+typedef void (*ExampleOptionsHelpPrinter)();
+void SetExampleOptionsHelp(ExampleOptionsHelpPrinter printExampleOptions);
 
 // Return the UDP port to use: the value after "--port" if present, else
 // defaultPort. Common to every example.
@@ -113,6 +119,30 @@ const char* ParseDeviceNameArg(int argc, char** argv, const char* defaultDeviceN
 // behaviour for every example that does not opt in) - see main.cpp's
 // DeviceCommunicationControl callback for how the result is used.
 const char* ParseDccPasswordArg(int argc, char** argv, const char* defaultPassword);
+
+// The password check DeviceCommunicationControl and ReinitializeDevice share.
+// requiredPassword is the configured password (from ParseDccPasswordArg); ""
+// or NULL means no password is required, and every request is accepted. The
+// stack hands over the received password with its length: compare the length
+// first, then the bytes. Never strcmp a BACnet CharacterString, which may
+// legitimately contain a NUL. The byte loop does not stop at the first wrong
+// byte, but do not read it as a security measure: the password crosses the
+// wire in PLAINTEXT, so it guards against accidents, not attackers. If you
+// need real protection, use BACnet/SC. Added common/ 3.7.0.
+bool PasswordMatches(const char* receivedPassword, uint32_t receivedLength, const char* requiredPassword);
+
+// --- The device clock --------------------------------------------------------
+// The clock common/ hands the stack (its GetSystemTime callback): the host's
+// clock plus an offset, 0 until something sets it. An example that executes
+// TimeSynchronization sets the offset in its SetSystemTime callback, and serves
+// Local_Date / Local_Time from GetDeviceTime(), so the two agree. The stack then
+// moves everything it times by this clock with the sync: Trend Log records and
+// their time-change record, event time stamps, COV subscription lifetimes.
+// (Schedules and Calendars follow Local_Date / Local_Time.) A real device would
+// set its real-time clock instead of keeping an offset. Added common/ 3.7.0.
+void SetClockOffsetSeconds(int64_t offsetSeconds);
+int64_t GetClockOffsetSeconds();
+time_t GetDeviceTime();
 
 // --- Networking ------------------------------------------------------------
 // Bind the UDP socket used by the CURRENT Network Port instance (the one last

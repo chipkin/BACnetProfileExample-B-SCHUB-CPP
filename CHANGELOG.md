@@ -6,6 +6,111 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-09
+
+### Added
+
+- **`--dcc-password <string>`** (default "", no password required): the password
+  DeviceCommunicationControl and ReinitializeDevice require, checked with
+  `CASExampleHelper::PasswordMatches`; a wrong or missing one gets
+  password-failure. The start-up says when one is set; `--help` notes that a
+  command-line argument shows in process listings and shell history.
+- `tests/sc/dcc_test.py`: DeviceCommunicationControl and ReinitializeDevice with
+  `--dcc-password`, over BACnet/SC.
+
+### Changed
+
+- **Option names follow the series** (as B-BC-CPP): `--device-name` is now
+  `--deviceName`, `--sc-hub-uri` is `--sc-hub` and `--sc-failover-uri` is
+  `--sc-failover-hub`. The old names still work in this release and print a
+  note; they will be removed in the next release. `--help` lists only the new
+  names; `hub_options_test.py` and `connector_test.py` check the old ones.
+- `common/` updated to 3.7.0 (shared password check, `--help` hook).
+- Updated to CAS BACnet Stack 6.x `343774c8` (6.3.0, 2026-12-09). The PICS
+  Firmware Revision is now 6.3.0.0, and the VeriBACnet project (device snapshot,
+  EPICS and IUT description) is re-captured from the 6.3.0 build.
+- `cari.cpp` no longer has the unused `Validate`, `ListCsrs`, `WriteToDir` and `ReadFromDir` (and `IsValidName`, `CsrEntry`); it keeps only the zip reader and writer the hub uses (#11).
+- **README in the series order:** "What is the B-SCHUB profile?", the device,
+  "The scenario" (with the optional BACnet/IP port, the hub connector and the
+  certificates), what it supports, the stack licence, what is in the
+  repository, prerequisites, build, run (options and keys), a new "Verify"
+  section, the Wire Tests, the profile table and the references. The README
+  no longer repeats the generated objects-and-properties tables (they are in
+  `docs/PICS.md`); it lists the object types instead (#20).
+- **BIBBs beyond the profile are marked.** B-SCHUB requires DS-RP-B, DM-DDB-B,
+  DM-DOB-B and NM-SCH-B; DS-RPM-B, DM-DCC-B, DM-TS-B and DM-UTC-B are marked as
+  supported beyond the profile in the README, the PICS and `main.cpp`, and the
+  README names the `STACK_OPTION_PROFILE_B_SCHUB` preset and the options this
+  example needs on top of it (#20).
+- **Links to the stack documentation on bacnetstack.com:** the profile and BIBB
+  pages, BACnet/SC (overview, transport callbacks, certificates, operations,
+  API), DeviceCommunicationControl, ReinitializeDevice, the device clock,
+  building the examples and presets, troubleshooting and debug logging, the
+  new-device checklist, serving property values, the property callbacks, the
+  Network Port and the `BACnetStack_Tick()` lifecycle. "What is BACnet?" now
+  points to the BACnet primer (#20).
+- **The profile example table** links each profile to its bacnetstack.com page,
+  and names the stack issues blocked examples wait on without linking them.
+- **`main.cpp` sections are numbered 1..10** by what they do, and `main()` is a
+  short checklist: the set-up steps (the log file and banner, the BACnet/IP
+  port, the BACnet/SC transport, callbacks, services, each object, the hub
+  function and connector, the certificate File objects) and the main-loop
+  steps (run limit, connection limit, TLS reload, keys) are named functions in
+  section 9, and the command line is one `ParseCommandLine()` in section 8.
+  The console counters, libwebsockets logging and the Windows 10 notice are one
+  section (7), apart from the BACnet code. Behaviour is unchanged (#20).
+- The property Get-callback comment is a short summary with a link to
+  "serving property values" (#20).
+- The README's "What the tests prove" note moved to TODO.md: the relay between
+  two connected devices is still a manual check (#20).
+- TODO.md no longer has the internal conformance-tool item, and no longer
+  lists product features.
+- Private stack issue links and numbers, internal stack file names and
+  history notes are gone from the README, PICS, TUTORIAL, `sc_transport/`,
+  `main.cpp` and `tests/sc/` (#16).
+- The device clock is common/'s (`CASExampleHelper::SetClockOffsetSeconds`,
+  `GetDeviceTime`), which common/ registers as the stack's system time, instead
+  of an offset and a GetSystemTime callback of the example's own. Nothing
+  changes on the wire.
+- docs/PICS.md gives Firmware Revision 6.1.2.0, the stack this example is built
+  on.
+
+### Security
+
+- The start-up certificate request is no longer made for a key that must not get a real certificate: the demo key published in `certs/` (recognised by its public key, also when copied elsewhere) or a `tools/make_test_certs.py` test set (one holding `ca/ca-key.pem`). The hub logs a warning instead, saying how to get a real request (`--sc-cert-dir` with a new, empty folder). Before, it made `certs/hub-cari-request.zip` from the public demo key and said to send it to a Certificate Authority (#7).
+- The hub's new private key, its CSR, the request zip and the files `--import-cari` installs are written atomically (a flushed temp file, then a rename), and the key is created owner read/write only (0600) from the start on Linux, through the same helper as the certificate writes over BACnet (`CertStore::WriteTempFile`). Before, the key was written with the default permissions and then chmod-ed, and a failure of that went unreported. `--import-cari` writes all three files before replacing any. `tools/make_test_certs.py` writes its files the same way (#8).
+- The release workflow's checkout no longer leaves the stack token in `.git/config` (`persist-credentials: false`) while the job builds and runs the pull request's code (#12).
+
+### Fixed
+
+- The BACnet/SC tests now need `bacpypes3` 0.1.1 or later. That release renamed ReadPropertyMultiple's `listOfReadAccessSpecs` field to `listOfReadAccessSpecifications`, which broke `rpm_test.py` and `segmentation_test.py` in CI; both now use the new name.
+- A certificate folder the hub can't open no longer ends the hub at start-up: the certificate request's file checks don't throw any more, and a failure is logged as "certificate request: not made: ..." (#9).
+- The log file is no longer emptied by `--import-cari`, `--version` or a mistyped option (the log now starts after them), nor, on Linux, by a second copy of the example started in the same folder: it takes an advisory lock (`flock`) before emptying the file and otherwise logs to its console only, as on Windows (#10).
+- When the hub ends abnormally (an uncaught exception, `abort()`, a crash, Ctrl+C or `kill`), the last output - the reason - now reaches both the console and the log file instead of being lost in the log pipe. An uncaught exception is also named ("Fatal error: uncaught exception: ..."). New test-only environment variable `BSCHUB_TEST_CRASH` and a `startup_test.py` check (#13).
+- The README's Testing table is whole again: the `cert_files_test.py` row came
+  after a paragraph and showed as stray text (#17).
+- The quick start says the demo hub certificate names only `localhost` and
+  `127.0.0.1`, and how to make a test set for another computer to connect to
+  (#15).
+- The Chipkin BACnet SC Certificate Authority is named with a way to reach it
+  (README, TUTORIAL, `certs/README.md`) (#18).
+- The [1.6.0] entry no longer presents the removed options as features of a
+  production hub or names documents customers never had (#19).
+- `main.cpp` pointed to a BACnet/SC manual and a property reference that are no
+  longer in the stack; it now links the bacnetstack.com pages (#20).
+- A declined `Object_Name` reads back as `"Object <type>,<instance>"`, not
+  `"undefined"` (code comment and TUTORIAL).
+- `GetPropertyUnsignedInteger` no longer has a branch for Network Port 1's
+  `APDU_Length`: the stack answers it for a BACnet/IP port.
+- The demo certificate set now has its `hub/` marker folder in git (`certs/cert1/device-389022/port-2/hub/.gitkeep`; git drops empty folders), so the demo set is found with any `--deviceID` (#14).
+- **The VeriBACnet project matches this build again**, so its 7.1.1 and 7.1.3
+  pass (they failed). The device snapshot is re-captured; the EPICS and IUT
+  description give Firmware_Revision 6.1.2.0 (they had 6.0.23.0), and the EPICS
+  lists the Network Port's BBMD_Accept_FD_Registrations,
+  BBMD_Broadcast_Distribution_Table and BBMD_Foreign_Device_Table, which stack
+  6.1.2 lists on every BACnet/IP port it can make a BBMD (Table 12-71.3,
+  footnote 4).
+
 ## [1.8.1] - 2026-11-02
 
 Built on CAS BACnet Stack 6.x (`1e7dffe2b`), Protocol_Revision 30, vendored
@@ -263,8 +368,7 @@ The history of earlier versions is not carried in this repository.
 
 ### Removed
 
-These are production conveniences of the Chipkin BACnet SC Hub, not part of
-the profile:
+Removed from this example (not part of the B-SCHUB profile):
 
 - The HTTP server: status page, `/health`, `/metrics`, certificate upload and
   the `/setup` certificate guide (`--http-*`).
@@ -280,5 +384,4 @@ the profile:
   older certificate-folder layouts.
 - Certificate signing and the built-in lab CA (`--generate-certs` and
   related options).
-- The user manual, fact sheet, production-certificates guide, support policy,
-  BTL test plan, their PDFs, and the SBOM tool.
+- Documents that were not about this example.

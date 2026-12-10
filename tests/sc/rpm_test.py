@@ -46,7 +46,7 @@ async def main():
                 PropertyReference(propertyIdentifier=PropertyIdentifier("vendorIdentifier")),
             ],
         )
-        request = ReadPropertyMultipleRequest(listOfReadAccessSpecs=[spec], destination=device_address)
+        request = ReadPropertyMultipleRequest(listOfReadAccessSpecifications=[spec], destination=device_address)
         response = await client.app.request(request)
         if isinstance(response, ErrorRejectAbortNack):
             print(f"FAIL: ReadPropertyMultiple returned an error/reject/abort: {response}")

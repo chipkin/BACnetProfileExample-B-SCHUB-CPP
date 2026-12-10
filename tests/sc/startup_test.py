@@ -9,15 +9,22 @@ and checks:
   1. --help links to the repository on GitHub, says the certificate request
      (hub-cari-request.zip) is created at start-up if it doesn't already exist,
      names logs/B-SCHUB.log, lists --port as the opt-in BACnet/IP port (and not
-     --generate-csr), and doesn't advertise the product (only the start-up and
-     the limit messages do).
+     --generate-csr), lists --dcc-password and the series' option names
+     (--deviceName, --sc-hub, --sc-failover-hub, not the old ones), and
+     doesn't advertise the product (only the start-up and the limit messages
+     do).
   2. The log file: logs/B-SCHUB.log in the folder the hub runs in (made if
      missing), with everything the console showed - the example's own lines,
      libwebsockets' and the stack's - and its full path printed at start-up.
-     A restart empties it first.
+     A restart empties it first; --import-cari, --version and a bad option
+     don't, and nor does a second copy started in the same folder (it logs
+     to its console only).
   3. BACnet/IP is off unless asked for: the start-up says nothing about
      BACnet/IP; with --port <n> it says the hub listens on that UDP port
      (and the log file has the line too). Never touches UDP port 47808.
+  4. A crash (the test-only BSCHUB_TEST_CRASH makes the hub throw an
+     exception nothing catches): the reason still reaches the console and
+     the log file.
 
     python tests/sc/startup_test.py --exe build/BACnetExampleBSCHUB
 
@@ -87,6 +94,10 @@ def main():
         record("--help names the log file", "logs/B-SCHUB.log" in text)
         record("--help lists --port as an opt-in BACnet/IP port, and not --generate-csr",
                "--port <n>" in text and "Off by default" in text and "--generate-csr" not in text)
+        record("--help lists --dcc-password", "--dcc-password <string>" in text)
+        record("--help lists the series' option names, not the old ones",
+               all(name in text for name in ("--deviceName", "--sc-hub ", "--sc-failover-hub")) and
+               not any(old in text for old in ("--device-name", "--sc-hub-uri", "--sc-failover-uri")))
         record("--help doesn't advertise the product", "sales@chipkin.com" not in text)
         record("--help doesn't make a log file", not (tmp / "logs").exists())
 
@@ -127,6 +138,49 @@ def main():
         said = f"Listening for BACnet/IP on UDP port {udp} (Network Port 1)"
         record("--port <n>: the start-up says the hub listens on that UDP port", said in proc.stdout, said)
         record("... and the log file has it too", said in logged)
+
+        # The one-shot modes and a mistyped option never empty the log (of a
+        # hub that may be running in this folder): the log starts after them.
+        with open(log_file, "a") as f:
+            f.write("OLD RUN MARKER\n")
+        for option in (["--import-cari", str(tmp / "missing-response.zip")], ["--sc-port", "abc"], ["--version"]):
+            proc = subprocess.run([str(exe), "--sc-cert-dir", str(CERTS), *option], env=env, capture_output=True,
+                                  text=True, timeout=60, stdin=subprocess.DEVNULL, cwd=tmp)
+            record(f"{option[0]} leaves the log file alone",
+                   "OLD RUN MARKER" in log_file.read_text(errors="replace"), f"exit {proc.returncode}")
+
+        # A second copy started in the same folder never empties the running
+        # copy's log: it logs to its console only.
+        first = subprocess.Popen([str(exe), "--sc-cert-dir", str(CERTS), "--sc-port", str(free_port())],
+                                 env=dict(os.environ, BSCHUB_TEST_RUN_LIMIT_SECONDS="8"), stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=tmp, text=True)
+        try:
+            deadline = time.time() + 20
+            while time.time() < deadline and "certificate request:" not in log_file.read_text(errors="replace"):
+                time.sleep(0.2)
+            second = subprocess.run([str(exe), "--sc-cert-dir", str(CERTS), "--sc-port", str(free_port())], env=env,
+                                    capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, cwd=tmp)
+            first_console = first.communicate(timeout=60)[0]
+        finally:
+            if first.poll() is None:
+                first.kill()
+        logged = normalize(log_file.read_text(errors="replace"))
+        record("a second copy in the same folder says it logs to the console only",
+               "logging to the console only" in second.stdout + second.stderr)
+        record("... and the first copy's log file still has its whole run", logged == normalize(first_console),
+               f"{len(logged)} vs {len(first_console)} characters")
+
+        # 4. A crash: the reason still reaches the console and the log file
+        # (BSCHUB_TEST_CRASH makes the hub throw an exception nothing catches).
+        proc = subprocess.run([str(exe), "--sc-cert-dir", str(CERTS), "--sc-port", str(free_port())],
+                              env=dict(env, BSCHUB_TEST_CRASH="1"), capture_output=True, text=True, timeout=60,
+                              stdin=subprocess.DEVNULL, cwd=tmp)
+        console = proc.stdout + proc.stderr
+        logged = log_file.read_text(errors="replace")
+        record("BSCHUB_TEST_CRASH: the hub fails (non-zero exit code)", proc.returncode != 0, f"exit {proc.returncode}")
+        for said in ("failing on purpose now", "uncaught exception: BSCHUB_TEST_CRASH is set"):
+            record(f"... the console shows \"{said}\"", said in console)
+            record("... and so does the log file", said in logged)
 
     print(f"\n{sum(RESULTS)}/{len(RESULTS)} checks passed")
     return 0 if all(RESULTS) else 1

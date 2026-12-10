@@ -16,6 +16,15 @@
 // it - CASExampleHelper::Log, plain printf, libwebsockets and the CAS BACnet
 // Stack itself - without changing any of those call sites, and without
 // touching the shared common/ helper (see AGENTS.md).
+//
+// Two things a pipe needs care with:
+//   - A crash. If the process dies abnormally (an uncaught exception, abort(),
+//     a fatal signal, Ctrl+C), the last lines - the ones saying what went
+//     wrong - may still be in the pipe. Start() installs handlers that put the
+//     console back and let the copy thread finish first.
+//   - A second copy of the example started in the same folder never empties
+//     the first one's log: it logs to its console only (Windows: share mode;
+//     POSIX: an advisory lock, flock, taken before the file is emptied).
 // =============================================================================
 
 #include <string>
@@ -28,7 +37,8 @@ static const char* const LOG_FILE_NAME = "B-SCHUB.log";
 
 // Creates `folder` if needed, empties (or creates) `folder`/`fileName`, and
 // starts copying stdout and stderr to it. Returns false (with a message on
-// stderr) if that fails - the example then logs to the console only.
+// stderr) if that fails, or if another copy of the example has the file open -
+// the example then logs to the console only.
 // *fullPath is the file's absolute path, for the start-up message.
 bool Start(const std::string& folder, const std::string& fileName, std::string* fullPath);
 

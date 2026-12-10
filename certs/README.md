@@ -3,8 +3,9 @@
 **Every private key here, including the CA's, is published with this example,
 so anyone can make a certificate this hub trusts. Use them only for testing on
 an isolated network.** For real certificates use a Certificate Authority (the
-Chipkin BACnet SC Certificate Authority, BACnet International's BACCARI, or
-your own) - see the [README](../README.md#certificates).
+Chipkin BACnet SC Certificate Authority - [contact Chipkin](https://store.chipkin.com/contact-us)
+to use it - BACnet International's BACCARI, or your own) - see the
+[README](../README.md#certificates).
 
 This set lets the example run out of the box: `BACnetExampleBSCHUB` reads
 `./certs` by default. It was made with
@@ -21,7 +22,7 @@ ANSI/ASHRAE 135-2024 Annex AA.2), the format the hub reads.
 
 | File | What it is |
 |---|---|
-| `cert1/device-389022/port-2/hub/` | Empty: marks Network Port 2 as a hub function. |
+| `cert1/device-389022/port-2/hub/` | Marks Network Port 2 as a hub function (holds only a placeholder file). |
 | `cert1/device-389022/port-2/opr-hub.pem` | The hub's certificate (File 1, Operational_Certificate_File). Names `localhost` and `127.0.0.1`. |
 | `cert1/device-389022/port-2/key-hub.pem` | The hub's private key. **Public in this demo set.** |
 | `cert1/device-389022/port-2/csr-hub.pem` | The request the hub's certificate was signed from (File 2). |
@@ -31,8 +32,10 @@ ANSI/ASHRAE 135-2024 Annex AA.2), the format the hub reads.
 | `certificates.txt` | Every certificate's serial number, expiry date and SHA-256 fingerprint. |
 
 The hub writes `trusted-issuers.pem` here when it starts (every issuer it
-trusts), and `hub-cari-request.zip` (its certificate request, for a CA) if it
-isn't here yet; neither is part of the set.
+trusts); it is not part of the set. It makes no certificate request
+(`hub-cari-request.zip`) for this set, because its key is public: for a real
+certificate, start the hub with a new, empty folder instead - see the
+[README](../README.md#certificates).
 
 The hub's and devices' certificates expire on 2029-01-10, the CA on
 2036-10-05. To make a fresh set, run the command above with `--force`.

@@ -330,7 +330,7 @@ uint16_t ScTransportRouter::HandleSendMessage(const uint8_t* message, const uint
         const bool ok = m_transport.Send(connStr, message, messageLength);
         // SC SendMessage must return EXACTLY messageLength on success, 0
         // otherwise (CASBACnetStackDLL.h's SendMessageForPort contract for SC
-        // paths, CAS BACnet Stack issue #1569 - README fact 4).
+        // paths - README fact 4).
         printf("TX %u bytes to SC peer \"%s\" (Network Port %u)%s\n", ok ? (unsigned)messageLength : 0u,
                connStr.c_str(), (unsigned)networkPortInstance, ok ? "" : " - FAILED (unknown/closed peer)");
         return ok ? messageLength : 0;

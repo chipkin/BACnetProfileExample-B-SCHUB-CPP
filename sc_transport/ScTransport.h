@@ -14,7 +14,7 @@
 //     open/close a server lws_context that accepts mutually-authenticated TLS
 //     1.3 WebSocket connections offering the "hub.bsc.bacnet.org" subprotocol
 //     (135-2024 AB.7.1 - see sc_transport/README.md fact 1).
-//   * Connector (hub "initiate" role, only with --sc-hub-uri). Connect()/
+//   * Connector (hub "initiate" role, only with --sc-hub). Connect()/
 //     Disconnect() open/close ONE client lws_context PER CONNECTION
 //     (CONTEXT_PORT_NO_LISTEN), keyed by the exact URI string the stack passed
 //     to the initiate callback. Same subprotocol, same TLS 1.3-only
@@ -93,8 +93,7 @@ struct ScTlsFiles {
 //   sourceConnectionString      - the accepted-peer string "<acceptUri>|client=N"
 //                                 the stack should use as the SOURCE ADDRESS,
 //                                 and later as the address to Send() a reply to
-//                                 (README fact 2; matches DoesConfiguredUriMatch
-//                                 in source/BACnetDataLinkSC.cpp).
+//                                 (README fact 2).
 //   destinationConnectionString - the bare accept URI (listener) or empty
 //                                 (connector).
 struct ScReceivedFrame {
@@ -106,7 +105,7 @@ struct ScReceivedFrame {
 // A connection-status change to report to the stack via
 // BACnetStack_SetBACnetSCWebSocketStatus(uri, uriLength, status, closeCode).
 // `status` uses BACnetSCConstants::BACnetSCWebsocketStatus exactly (README
-// fact 3, source/BACnetSCConstants.h - Connecting=1, Connected=2,
+// fact 3 - Connecting=1, Connected=2,
 // Disconnected=3, Error=4).
 //
 // For an ACCEPTED peer this class only ever queues Disconnected/Error (never

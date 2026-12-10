@@ -351,8 +351,16 @@ uint16_t HelperSendMessage(const uint8_t* message, const uint16_t messageLength,
 // epoch). It replaced time_t, whose width differs between platforms and build
 // settings - a 32-bit time_t on one side of the ABI and a 64-bit one on the
 // other silently corrupted every timestamp.
+//
+// It is the device clock: the host's clock plus g_clockOffsetSeconds, which an
+// example's TimeSynchronization callback sets (SetClockOffsetSeconds). The stack
+// measures a time sync as this clock after SetSystemTime minus before, and from
+// that moves COV subscription expiry and writes the Trend Log / Event Log
+// time-change record; so the callback must follow the sync.
+int64_t g_clockOffsetSeconds = 0;
+
 CASBACnetTime HelperGetSystemTime() {
-    return (CASBACnetTime)time(0);
+    return (CASBACnetTime)time(0) + g_clockOffsetSeconds;
 }
 
 // ---------------------------------------------------------------------------
@@ -1966,6 +1974,12 @@ void PrintHelp(const char* appName, const char* appVersion) {
     PrintInteractiveCommands();
 }
 
+static ExampleOptionsHelpPrinter g_printExampleOptions = NULL;
+
+void SetExampleOptionsHelp(const ExampleOptionsHelpPrinter printExampleOptions) {
+    g_printExampleOptions = printExampleOptions;
+}
+
 bool HandleHelpAndVersionArgs(const int argc, char** argv, const char* appName, const char* appVersion,
                               const bool showDccPasswordCliOption, const bool showDeviceNameCliOption) {
     for (int i = 1; i < argc; ++i) {
@@ -1994,14 +2008,17 @@ bool HandleHelpAndVersionArgs(const int argc, char** argv, const char* appName, 
             printf("                    BACnet device already on 47808 on this host.\n");
             if (showDccPasswordCliOption) {
                 printf("  --dcc-password <string>\n");
-                printf("                    DeviceCommunicationControl password. Default \"\" (no\n");
-                printf("                    password required). Set to require a matching password on\n");
-                printf("                    DeviceCommunicationControl requests - see this example's own\n");
-                printf("                    DeviceCommunicationControl callback for how it is checked.\n");
+                printf("                    The password DeviceCommunicationControl (and\n");
+                printf("                    ReinitializeDevice, where the example executes it)\n");
+                printf("                    requires. Default \"\" (no password required). It\n");
+                printf("                    crosses the wire in plaintext.\n");
             }
             printf("  --xml             Print every RX/TX BACnet message as an indented XML\n");
             printf("                    block instead of a one-line summary. Off by default -\n");
             printf("                    very verbose, meant for deep protocol debugging.\n");
+            if (g_printExampleOptions != NULL) {
+                g_printExampleOptions();
+            }
             printf("\n");
             PrintInteractiveCommands(); // version banner already printed above
             return true;
@@ -2021,6 +2038,33 @@ const char* ParseDccPasswordArg(const int argc, char** argv, const char* default
         }
     }
     return defaultPassword;
+}
+
+bool PasswordMatches(const char* receivedPassword, const uint32_t receivedLength, const char* requiredPassword) {
+    const uint32_t requiredLength = (requiredPassword == NULL) ? 0 : (uint32_t)strlen(requiredPassword);
+    if (requiredLength == 0) {
+        return true; // no password required
+    }
+    if (receivedPassword == NULL || receivedLength != requiredLength) {
+        return false;
+    }
+    unsigned diff = 0;
+    for (uint32_t i = 0; i < requiredLength; ++i) {
+        diff |= (unsigned)((unsigned char)receivedPassword[i] ^ (unsigned char)requiredPassword[i]);
+    }
+    return diff == 0;
+}
+
+void SetClockOffsetSeconds(const int64_t offsetSeconds) {
+    g_clockOffsetSeconds = offsetSeconds;
+}
+
+int64_t GetClockOffsetSeconds() {
+    return g_clockOffsetSeconds;
+}
+
+time_t GetDeviceTime() {
+    return (time_t)HelperGetSystemTime();
 }
 
 // Parse a whole-number argument value. Returns true only if the ENTIRE token is

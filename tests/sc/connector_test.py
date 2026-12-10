@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC0-1.0
 # Public-domain example code (CC0) - see ../../LICENSE.
-"""The hub connector: --sc-hub-uri, --sc-failover-uri, --sc-accept-hub-without-hello.
+"""The hub connector: --sc-hub, --sc-failover-hub, --sc-accept-hub-without-hello.
 
 Starts the hub itself (with test certificates from tools/make_test_certs.py)
 against a fake hub (fake_hub_server.py, run in this process) and checks:
 
-  1. Primary hub: the hub dials --sc-hub-uri with its own certificate (mutual
+  1. Primary hub: the hub dials --sc-hub with its own certificate (mutual
      TLS), sends a Connect-Request with the Hello option, and - once the fake
      hub answers with a Connect-Accept - logs the connection. When the fake hub
      closes the connection, the hub logs it and dials again (the stack's own
      reconnect, not the transport's).
-  2. Failover: with --sc-hub-uri pointing at nothing, the hub dials
-     --sc-failover-uri.
+  2. Failover: with --sc-hub pointing at nothing, the hub dials
+     --sc-failover-hub.
   3. --sc-accept-hub-without-hello: a Connect-Accept without the Hello option
      is not accepted by default, and is with the option.
   4. A revocation list (issuer-crl.pem) that holds no PEM CRL makes the hub
      refuse every hub it would dial (fail closed).
-  5. The options are checked: --sc-failover-uri without --sc-hub-uri, a URI
+  5. The old names --sc-hub-uri and --sc-failover-uri still work for one
+     release, and each prints a note once.
+  6. The options are checked: --sc-failover-hub without --sc-hub, a URI
      that isn't wss://, and a missing value are refused.
 
     python tests/sc/connector_test.py --exe build/BACnetExampleBSCHUB
@@ -127,9 +129,9 @@ async def main_async(exe, tmp):
     # 1. The primary hub, and the stack's own reconnect after the fake hub closes the connection.
     async with FakeHub(certs, close_after_accept=2.0) as hub:
         uri = f"wss://127.0.0.1:{hub.port}/"
-        log = await scenario(exe, certs, tmp, "primary", ["--sc-hub-uri", uri], hub,
+        log = await scenario(exe, certs, tmp, "primary", ["--sc-hub", uri], hub,
                              lambda text: len(hub.requests) >= 2, 90)
-        record("primary: the hub dials --sc-hub-uri and sends a Connect-Request", len(hub.requests) >= 1,
+        record("primary: the hub dials --sc-hub and sends a Connect-Request", len(hub.requests) >= 1,
                f"{len(hub.requests)} Connect-Request(s)")
         record("primary: the Connect-Request carries the Hello option", bool(hub.requests) and hub.requests[0][1])
         record("primary: the hub logs the dial-out and the connection",
@@ -145,10 +147,10 @@ async def main_async(exe, tmp):
     async with FakeHub(certs) as hub:
         dead = f"wss://127.0.0.1:{ip.free_tcp_port()}/"
         uri = f"wss://127.0.0.1:{hub.port}/"
-        log = await scenario(exe, certs, tmp, "failover", ["--sc-hub-uri", dead, "--sc-failover-uri", uri], hub,
+        log = await scenario(exe, certs, tmp, "failover", ["--sc-hub", dead, "--sc-failover-hub", uri], hub,
                              lambda text: len(hub.requests) >= 1, 120)
         record("failover: the hub tries the primary hub first", f"dialing out to {dead}" in log)
-        record("failover: ... and dials --sc-failover-uri when the primary can't be reached",
+        record("failover: ... and dials --sc-failover-hub when the primary can't be reached",
                f"dialing out to {uri}" in log and len(hub.requests) >= 1, f"{len(hub.requests)} Connect-Request(s)")
         record("failover: the hub reaches the connected state on the failover hub",
                f"state machine 2: 2 -> 3 ({uri})" in log)
@@ -156,7 +158,7 @@ async def main_async(exe, tmp):
     # 3. A Connect-Accept without Hello.
     async with FakeHub(certs, send_hello=False) as hub:
         uri = f"wss://127.0.0.1:{hub.port}/"
-        log = await scenario(exe, certs, tmp, "no-hello-default", ["--sc-hub-uri", uri], hub,
+        log = await scenario(exe, certs, tmp, "no-hello-default", ["--sc-hub", uri], hub,
                              lambda text: len(hub.requests) >= 1, 30)
         await asyncio.sleep(3)
         log = text_of(tmp / "no-hello-default.log")
@@ -165,7 +167,7 @@ async def main_async(exe, tmp):
                f"{len(hub.requests)} Connect-Request(s)")
     async with FakeHub(certs, send_hello=False) as hub:
         uri = f"wss://127.0.0.1:{hub.port}/"
-        log = await scenario(exe, certs, tmp, "no-hello-accepted", ["--sc-hub-uri", uri, "--sc-accept-hub-without-hello"],
+        log = await scenario(exe, certs, tmp, "no-hello-accepted", ["--sc-hub", uri, "--sc-accept-hub-without-hello"],
                              hub, lambda text: f"state machine 2: 2 -> 3 ({uri})" in text, 30)
         record("no Hello: --sc-accept-hub-without-hello accepts it", f"state machine 2: 2 -> 3 ({uri})" in log)
         record("no Hello: ... and warns about the deviation from AB.2.2",
@@ -177,7 +179,7 @@ async def main_async(exe, tmp):
     (crl_certs / "issuer-crl.pem").write_text("this is not a PEM CRL\n")
     async with FakeHub(certs) as hub:
         uri = f"wss://127.0.0.1:{hub.port}/"
-        log = await scenario(exe, crl_certs, tmp, "crl", ["--sc-hub-uri", uri], hub,
+        log = await scenario(exe, crl_certs, tmp, "crl", ["--sc-hub", uri], hub,
                              lambda text: f"dialing out to {uri}" in text, 30)
         await asyncio.sleep(5)
         log = text_of(tmp / "crl.log")
@@ -186,13 +188,28 @@ async def main_async(exe, tmp):
         record("revocation list: the hub says the file holds no PEM CRL",
                "holds no PEM CRL" in log and "(connector)" in log)
 
-    # 5. The options are checked.
-    for option, label in ((["--sc-failover-uri", "wss://h:1/"], "--sc-failover-uri without --sc-hub-uri"),
-                          (["--sc-hub-uri", "ws://h:1/"], "a ws:// hub URI"),
-                          (["--sc-hub-uri", "http://h:1/"], "an http:// hub URI"),
-                          (["--sc-hub-uri", "wss://h:1/", "--sc-failover-uri", "ws://h:2/"], "a ws:// failover URI"),
-                          (["--sc-hub-uri"], "--sc-hub-uri with no value"),
-                          (["--sc-hub-uri", "wss://h:1/", "--sc-failover-uri"], "--sc-failover-uri with no value")):
+    # 5. The old option names (--sc-hub-uri, --sc-failover-uri) still work for one release, with a note.
+    async with FakeHub(certs) as hub:
+        uri = f"wss://127.0.0.1:{hub.port}/"
+        other = f"wss://127.0.0.1:{ip.free_tcp_port()}/"
+        log = await scenario(exe, certs, tmp, "old-names", ["--sc-hub-uri", uri, "--sc-failover-uri", other], hub,
+                             lambda text: len(hub.requests) >= 1, 30)
+        record("old names: --sc-hub-uri still configures the primary hub",
+               f"dialing out to {uri}" in log and len(hub.requests) >= 1, f"{len(hub.requests)} Connect-Request(s)")
+        for old, new in (("--sc-hub-uri", "--sc-hub"), ("--sc-failover-uri", "--sc-failover-hub")):
+            note = f"Note: {old} is the old name of {new}; it will be removed in the next release."
+            record(f"old names: {old} prints the note once", log.count(note) == 1)
+    ok, last = ip.refused(exe, certs, tmp, "--sc-failover-uri", "wss://h:1/")
+    record("old names: --sc-failover-uri is read as --sc-failover-hub (refused without --sc-hub)",
+           ok and "--sc-failover-hub needs --sc-hub" in last, last)
+
+    # 6. The options are checked.
+    for option, label in ((["--sc-failover-hub", "wss://h:1/"], "--sc-failover-hub without --sc-hub"),
+                          (["--sc-hub", "ws://h:1/"], "a ws:// hub URI"),
+                          (["--sc-hub", "http://h:1/"], "an http:// hub URI"),
+                          (["--sc-hub", "wss://h:1/", "--sc-failover-hub", "ws://h:2/"], "a ws:// failover URI"),
+                          (["--sc-hub"], "--sc-hub with no value"),
+                          (["--sc-hub", "wss://h:1/", "--sc-failover-hub"], "--sc-failover-hub with no value")):
         ok, last = ip.refused(exe, certs, tmp, *option)
         record(f"{label} is refused", ok, last)
 

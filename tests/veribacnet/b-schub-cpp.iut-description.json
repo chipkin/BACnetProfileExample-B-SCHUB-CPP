@@ -67,8 +67,8 @@
   "discovered": {
     "capturedAt": "2026-10-27T21:52:04.433Z",
     "readDeviceProperties": {
-      "applicationSoftwareVersion": "1.8.1",
-      "firmwareRevision": "6.0.23.0",
+      "applicationSoftwareVersion": "1.9.0",
+      "firmwareRevision": "6.3.0.0",
       "modelName": "CAS BACnet Stack Example - B-SCHUB",
       "objectName": "Chipkin Example B-SCHUB",
       "protocolRevision": 30,
@@ -86,9 +86,9 @@
     ]
   },
   "identity": {
-    "applicationSoftwareVersion": "1.8.1",
+    "applicationSoftwareVersion": "1.9.0",
     "deviceInstance": 389022,
-    "firmwareRevision": "6.0.23.0",
+    "firmwareRevision": "6.3.0.0",
     "modelName": "CAS BACnet Stack Example - B-SCHUB",
     "objectName": "Chipkin Example B-SCHUB",
     "protocolRevision": 30,
@@ -248,7 +248,7 @@
   "testDatabase": {
     "commandableTestPoints": [],
     "deviceConfigurationScenario": {
-      "notes": "The Device object is the only object whose identity can change, and only by start-up configuration: restart the example with --deviceID <n> or --device-name <text>. A WriteProperty to the Device's Object_Name or Object_Identifier is refused (write-access-denied), so nothing changes over the network.",
+      "notes": "The Device object is the only object whose identity can change, and only by start-up configuration: restart the example with --deviceID <n> or --deviceName <text>. A WriteProperty to the Device's Object_Name or Object_Identifier is refused (write-access-denied), so nothing changes over the network.",
       "objectNameChangeMethod": "replaceConfiguration",
       "safeAlternateObjectIdentifier": {
         "instance": 389922,
@@ -258,7 +258,7 @@
     },
     "identityMutationTestPoints": [
       {
-        "notes": "The Device object is the only object whose identity can change, and only by start-up configuration: restart the example with --deviceID <n> or --device-name <text>. A WriteProperty to the Device's Object_Name or Object_Identifier is refused (write-access-denied), so nothing changes over the network.",
+        "notes": "The Device object is the only object whose identity can change, and only by start-up configuration: restart the example with --deviceID <n> or --deviceName <text>. A WriteProperty to the Device's Object_Name or Object_Identifier is refused (write-access-denied), so nothing changes over the network.",
         "objectIdentifier": {
           "instance": 389022,
           "type": "device"
