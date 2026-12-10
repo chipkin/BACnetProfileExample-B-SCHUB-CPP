@@ -24,7 +24,9 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   note; they will be removed in the next release. `--help` lists only the new
   names; `hub_options_test.py` and `connector_test.py` check the old ones.
 - `common/` updated to 3.7.0 (shared password check, `--help` hook).
-- Updated to CAS BACnet Stack 6.x `83e04a2d` (6.1.2, 2026-12-02).
+- Updated to CAS BACnet Stack 6.x `343774c8` (6.3.0, 2026-12-09). The PICS
+  Firmware Revision is now 6.3.0.0, and the VeriBACnet project (device snapshot,
+  EPICS and IUT description) is re-captured from the 6.3.0 build.
 - `cari.cpp` no longer has the unused `Validate`, `ListCsrs`, `WriteToDir` and `ReadFromDir` (and `IsValidName`, `CsrEntry`); it keeps only the zip reader and writer the hub uses (#11).
 - **README in the series order:** "What is the B-SCHUB profile?", the device,
   "The scenario" (with the optional BACnet/IP port, the hub connector and the

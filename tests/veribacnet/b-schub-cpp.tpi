@@ -115,7 +115,7 @@ application-software-version: "1.8.1"
 daylight-savings-status: ? W
 description: "CAS BACnet Stack example: a BACnet/SC hub (B-SCHUB profile), with a BACnet/IP port (--port). For evaluation and testing only."
 device-address-binding: ?
-firmware-revision: "6.1.2.0"
+firmware-revision: "6.3.0.0"
 local-date: ?
 local-time: ?
 max-apdu-length-accepted: 1476

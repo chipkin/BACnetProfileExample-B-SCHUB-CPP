@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-06T06:05:31.402Z",
+  "capturedAt": "2026-12-10T03:31:58.175Z",
   "derivedBibbs": [
     "DM-DCC-B",
     "DM-DDB-B",
@@ -22,7 +22,7 @@
   },
   "identity": {
     "applicationSoftwareVersion": "1.8.1",
-    "firmwareRevision": "6.1.2.0",
+    "firmwareRevision": "6.3.0.0",
     "modelName": "CAS BACnet Stack Example - B-SCHUB",
     "objectName": "Chipkin Example B-SCHUB",
     "protocolRevision": 30,
@@ -194,7 +194,7 @@
           "status": "ok",
           "value": {
             "tag": "characterString",
-            "value": "6.1.2.0"
+            "value": "6.3.0.0"
           }
         },
         "localDate": {
@@ -202,9 +202,9 @@
           "value": {
             "tag": "date",
             "value": {
-              "day": 5,
+              "day": 9,
               "month": 12,
-              "weekday": 6,
+              "weekday": 3,
               "year": 2026
             }
           }
@@ -214,10 +214,10 @@
           "value": {
             "tag": "time",
             "value": {
-              "hour": 23,
+              "hour": 20,
               "hundredths": 0,
-              "minute": 5,
-              "second": 32
+              "minute": 31,
+              "second": 58
             }
           }
         },
