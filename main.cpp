@@ -152,7 +152,7 @@ using namespace CASBACnetStackExampleConstants;
 // 1. Configuration: the device's identity, its objects and the hub's limits
 // -----------------------------------------------------------------------------
 static const char* APP_NAME = "BACnet B-SCHUB (BACnet/SC Hub) Example - C++";
-static const char* APP_VERSION = "1.9.0\";
+static const char* APP_VERSION = "1.9.0";
 
 // The device instance - this example's entry in the series' device-instance
 // table, so several examples can run on one subnet at once.
