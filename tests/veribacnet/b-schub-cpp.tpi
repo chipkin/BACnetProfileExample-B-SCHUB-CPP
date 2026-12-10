@@ -111,7 +111,7 @@ object-name: "Chipkin Example B-SCHUB"
 object-type: DEVICE
 apdu-segment-timeout: 5000
 apdu-timeout: 10000
-application-software-version: "1.8.1"
+application-software-version: "1.9.0"
 daylight-savings-status: ? W
 description: "CAS BACnet Stack example: a BACnet/SC hub (B-SCHUB profile), with a BACnet/IP port (--port). For evaluation and testing only."
 device-address-binding: ?

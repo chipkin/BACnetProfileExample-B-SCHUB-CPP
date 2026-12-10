@@ -1,6 +1,6 @@
 # BACnet Protocol Implementation Conformance Statement (PICS)
 
-**BACnet B-SCHUB (BACnet/SC Hub) Example - C++, version 1.8.1**
+**BACnet B-SCHUB (BACnet/SC Hub) Example - C++, version 1.9.0**
 
 Date: 2026-11-02. Chipkin Automation Systems Inc., <https://store.chipkin.com/>.
 
@@ -18,7 +18,7 @@ Date: 2026-11-02. Chipkin Automation Systems Inc., <https://store.chipkin.com/>.
 | **Vendor Identifier** | 389 |
 | **Product Name** | BACnet B-SCHUB (BACnet/SC Hub) Example - C++ |
 | **Product Model Number** | CAS BACnet Stack Example - B-SCHUB |
-| **Application Software Version** | 1.8.1 |
+| **Application Software Version** | 1.9.0 |
 | **Firmware Revision** | 6.3.0.0 (the CAS BACnet Stack version) |
 | **BACnet Protocol Version** | 1 |
 | **BACnet Protocol Revision** | 30 |

@@ -21,7 +21,7 @@
     "vendorId": 389
   },
   "identity": {
-    "applicationSoftwareVersion": "1.8.1",
+    "applicationSoftwareVersion": "1.9.0",
     "firmwareRevision": "6.3.0.0",
     "modelName": "CAS BACnet Stack Example - B-SCHUB",
     "objectName": "Chipkin Example B-SCHUB",
@@ -152,7 +152,7 @@
           "status": "ok",
           "value": {
             "tag": "characterString",
-            "value": "1.8.1"
+            "value": "1.9.0"
           }
         },
         "databaseRevision": {
